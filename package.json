@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test tests/catalog_and_unslop.test.ts tests/contrast_verification.test.ts tests/m4_csv_export.test.ts tests/mobile_sidebar.test.ts tests/order_date_replacement.test.ts tests/r4_r5_verification.test.ts tests/v2_redesign_verification.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
