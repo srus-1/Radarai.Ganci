@@ -174,6 +174,17 @@ export function normalizeMaterialKey(name: string): string {
 }
 
 /**
+ * Strips non-digits and leading zeros from controlled numeric text inputs.
+ */
+export function parseNumericTextInput(raw: string): { cleaned: string; value: number } {
+  const cleaned = raw.replace(/\D/g, '').replace(/^0+/, '');
+  return {
+    cleaned,
+    value: cleaned === '' ? 0 : Number(cleaned),
+  };
+}
+
+/**
  * Calculates total HPP per pcs and total HPP across given quantity.
  */
 export function calculateHPP(

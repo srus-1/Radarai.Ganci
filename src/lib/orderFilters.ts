@@ -1,4 +1,5 @@
 import { Order } from '@/types/order';
+import { isOrderActionable } from './status';
 import { parseLocalDate } from './utils';
 
 export type OrderSortField = 'pesanan' | 'customer' | 'qty' | 'orderDate' | 'omzet';
@@ -11,6 +12,58 @@ export const ORDER_DATE_PRESET_LABELS: Record<Exclude<OrderDatePreset, null>, st
   LAST_7_DAYS: '7 hari terakhir',
   THIS_MONTH: 'Bulan ini',
 };
+
+/**
+ * Returns local calendar YYYY-MM string for a given reference date.
+ */
+export function getCurrentYearMonth(referenceDate: Date = new Date()): string {
+  return `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Extracts timezone-safe YYYY-MM month key from an order's orderDate or createdAt.
+ */
+export function extractOrderYearMonth(
+  order: Pick<Order, 'orderDate'> & { createdAt?: string }
+): string {
+  const raw = (order.orderDate || order.createdAt || '').trim();
+  if (!raw || raw.length < 7) return '';
+  if (/^\d{4}-\d{2}/.test(raw)) return raw.slice(0, 7);
+  if (/^\d{4}\/\d{2}/.test(raw)) return raw.slice(0, 7).replace('/', '-');
+  return '';
+}
+
+/**
+ * Returns true when an order belongs to an earlier month than the active current month
+ * and still needs workshop attention (production incomplete or payment unsettled).
+ */
+export function isOrderCarryOverForMonth(
+  order: Pick<Order, 'orderDate' | 'processStatus' | 'paymentStatus'> & { createdAt?: string },
+  targetMonth: string,
+  currentMonth: string
+): boolean {
+  if (!targetMonth || targetMonth === 'ALL' || !currentMonth || targetMonth !== currentMonth) {
+    return false;
+  }
+  const orderMonth = extractOrderYearMonth(order);
+  if (!orderMonth || orderMonth >= targetMonth) return false;
+  return isOrderActionable(order);
+}
+
+/**
+ * Matches orders in the selected YYYY-MM month, plus open/unpaid carry-over orders from
+ * earlier months when viewing the current calendar month.
+ */
+export function matchesOrderPeriodWithCarryOver(
+  order: Pick<Order, 'orderDate' | 'processStatus' | 'paymentStatus'> & { createdAt?: string },
+  targetMonth: string,
+  currentMonth: string
+): boolean {
+  if (!targetMonth || targetMonth === 'ALL') return true;
+  const orderMonth = extractOrderYearMonth(order);
+  if (orderMonth === targetMonth) return true;
+  return isOrderCarryOverForMonth(order, targetMonth, currentMonth);
+}
 
 /**
  * Checks whether an order's entry date (orderDate) falls within a quick preset relative to referenceDate.

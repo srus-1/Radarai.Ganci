@@ -1,10 +1,30 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, Calculator, Package, Save, TrendingUp, X } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  Calculator,
+  Check,
+  ChevronDown,
+  Package,
+  Save,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import { useOrders } from '@/context/OrderContext';
+import { useProducts } from '@/context/ProductContext';
 import { CreateOrderInput, Order, PaymentStatus, ProcessStatus } from '@/types/order';
-import { calculateHPP, calculateMargin, formatPercent, formatRp, toLocalDateString } from '@/lib/utils';
+import { ProductTemplate } from '@/types/product';
+import { getMarginBadgeClass } from '@/lib/productUtils';
+import {
+  calculateHPP,
+  calculateMargin,
+  formatPercent,
+  formatRp,
+  parseNumericTextInput,
+  toLocalDateString,
+} from '@/lib/utils';
 import { useToast } from '@/components/shared/ToastProvider';
 
 interface OrderFormContentProps {
@@ -21,11 +41,14 @@ function OrderFormContent({
   updateOrder,
 }: OrderFormContentProps) {
   const { showToast } = useToast();
+  const { products } = useProducts();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const productComboboxRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const buyerNameId = useId();
   const buyerPhoneId = useId();
   const productNameId = useId();
+  const productListId = useId();
   const orderDateId = useId();
   const specsId = useId();
   const qtyId = useId();
@@ -65,7 +88,7 @@ function OrderFormContent({
     () => editingOrder?.orderDate || toLocalDateString()
   );
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>(
-    () => editingOrder?.paymentStatus ?? 'DP'
+    () => editingOrder?.paymentStatus ?? 'BELUM_LUNAS'
   );
   const [dpAmount, setDpAmount] = useState<number>(() => editingOrder?.dpAmount ?? 0);
   const [processStatus, setProcessStatus] = useState<ProcessStatus>(
@@ -83,8 +106,75 @@ function OrderFormContent({
   const [kemasan, setKemasan] = useState<number>(() => editingOrder?.hppBreakdown.kemasan ?? 0);
   const [overhead, setOverhead] = useState<number>(() => editingOrder?.hppBreakdown.overhead ?? 0);
 
+  const [appliedProduct, setAppliedProduct] = useState<ProductTemplate | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState<boolean>(false);
+  const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
+
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
+
+  const matchingProducts = useMemo(() => {
+    const q = productName.trim().toLowerCase();
+    if (!q || (appliedProduct && appliedProduct.name.toLowerCase() === q)) {
+      return products;
+    }
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.specs.toLowerCase().includes(q)
+    );
+  }, [products, productName, appliedProduct]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!productComboboxRef.current?.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [dropdownOpen]);
+
+  const applyProductTemplate = (template: ProductTemplate) => {
+    setProductName(template.name);
+    setSpecs(template.specs);
+    setPricePerPcs(template.pricePerPcs);
+    setBahanBaku(template.hppBahanBaku);
+    setTintaSablon(template.hppTintaSablon);
+    setTenagaKerja(template.hppTenagaKerja);
+    setKemasan(template.hppKemasan);
+    setOverhead(template.hppOverhead);
+    setAppliedProduct(template);
+    setDropdownOpen(false);
+    setHighlightedIdx(-1);
+  };
+
+  const handleProductKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (products.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!dropdownOpen) {
+        setDropdownOpen(true);
+        setHighlightedIdx(0);
+      } else if (matchingProducts.length > 0) {
+        setHighlightedIdx((prev) => (prev + 1) % matchingProducts.length);
+      }
+    } else if (e.key === 'ArrowUp' && dropdownOpen && matchingProducts.length > 0) {
+      e.preventDefault();
+      setHighlightedIdx((prev) => (prev <= 0 ? matchingProducts.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && dropdownOpen && highlightedIdx >= 0 && matchingProducts[highlightedIdx]) {
+      e.preventDefault();
+      applyProductTemplate(matchingProducts[highlightedIdx]);
+    } else if (e.key === 'Escape' && dropdownOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      setDropdownOpen(false);
+      setHighlightedIdx(-1);
+    }
+  };
 
   const safeQty = Math.max(0, qty || 0);
   const safePrice = Math.max(0, pricePerPcs || 0);
@@ -110,11 +200,11 @@ function OrderFormContent({
     e: React.ChangeEvent<HTMLInputElement>,
     setter: React.Dispatch<React.SetStateAction<number>>
   ) => {
-    const cleaned = e.target.value.replace(/\D/g, '').replace(/^0+/, '');
+    const { cleaned, value } = parseNumericTextInput(e.target.value);
     if (e.target.value !== cleaned) {
       e.target.value = cleaned;
     }
-    setter(cleaned === '' ? 0 : Number(cleaned));
+    setter(value);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -141,8 +231,12 @@ function OrderFormContent({
     setErrorMsg('');
 
     try {
-      const normalizedDp =
-        paymentStatus === 'DP' ? dpAmount : paymentStatus === 'LUNAS' ? totalOmzet : 0;
+      let normalizedDp = 0;
+      if (paymentStatus === 'DP') {
+        normalizedDp = dpAmount;
+      } else if (paymentStatus === 'LUNAS') {
+        normalizedDp = totalOmzet;
+      }
 
       if (editingOrder) {
         await updateOrder(editingOrder.id, {
@@ -192,18 +286,18 @@ function OrderFormContent({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: saving ? 'none' : 'any' } as Record<string, string>)}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!saving) onClose();
       }}
-      className="m-auto w-full sm:max-w-3xl max-h-[92vh] rounded-t-xl sm:rounded-xl border border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--text)] popover-shadow overflow-hidden"
+      className="m-auto w-full sm:max-w-3xl max-h-[92vh] rounded-t-[20px] sm:rounded-[20px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-0 text-[var(--text)] popover-shadow overflow-hidden"
     >
       <div className="flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="shrink-0 px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface)] flex items-center justify-between gap-3">
+        <div className="shrink-0 px-5 py-4 border-b border-[var(--border)] bg-[var(--surface-elevated)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-tint)] text-[var(--accent-ink)]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent)] text-[var(--accent-fg)]">
               <Package className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -211,7 +305,7 @@ function OrderFormContent({
                 {editingOrder ? `Edit pesanan ${editingOrder.orderNumber}` : 'Input pesanan'}
               </h2>
               <p className="text-[12px] text-[var(--text-muted)]">
-                Lengkapi data pesanan dan rincian biaya HPP per pcs.
+                Pilih produk dari katalog untuk isi otomatis harga dan HPP, atau ketik manual
               </p>
             </div>
           </div>
@@ -219,8 +313,9 @@ function OrderFormContent({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             aria-label="Tutup form pesanan"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -255,7 +350,9 @@ function OrderFormContent({
                 </label>
                 <input
                   id={buyerNameId}
+                  name="buyerName"
                   type="text"
+                  autoComplete="name"
                   required
                   autoFocus
                   value={buyerName}
@@ -274,30 +371,139 @@ function OrderFormContent({
                 </label>
                 <input
                   id={buyerPhoneId}
+                  name="buyerPhone"
                   type="tel"
+                  autoComplete="tel"
                   value={buyerPhone}
                   onChange={(e) => setBuyerPhone(e.target.value)}
                   placeholder="08xxxxxxxxxx"
-                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)] tabular-nums"
+                  className="w-full h-9 px-3 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor={productNameId}
-                  className="block text-[12px] font-medium text-[var(--text-muted)] mb-1"
-                >
-                  Nama produk <span className="text-[var(--status-red-ink)]">*</span>
-                </label>
-                <input
-                  id={productNameId}
-                  type="text"
-                  required
-                  value={productName}
-                  onChange={(e) => setProductName(e.target.value)}
-                  placeholder="Ganci akrilik 2 sisi 5x5 cm"
-                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
-                />
+              <div ref={productComboboxRef} className="relative">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor={productNameId}
+                    className="block text-[12px] font-medium text-[var(--text-muted)]"
+                  >
+                    Nama produk <span className="text-[var(--status-red-ink)]">*</span>
+                  </label>
+                  <Link
+                    href="/products"
+                    onClick={onClose}
+                    className="text-[12px] font-medium text-[var(--accent-ink)] hover:underline"
+                  >
+                    {products.length > 0 ? `Katalog (${products.length})` : 'Isi katalog produk'}
+                  </Link>
+                </div>
+                <div className="relative">
+                  <input
+                    id={productNameId}
+                    name="productName"
+                    type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={dropdownOpen && products.length > 0}
+                    aria-controls={dropdownOpen && products.length > 0 ? productListId : undefined}
+                    required
+                    value={productName}
+                    onFocus={() => {
+                      if (products.length > 0) setDropdownOpen(true);
+                    }}
+                    onChange={(e) => {
+                      setProductName(e.target.value);
+                      setAppliedProduct(null);
+                      if (products.length > 0) {
+                        setDropdownOpen(true);
+                        setHighlightedIdx(-1);
+                      }
+                    }}
+                    onKeyDown={handleProductKeyDown}
+                    placeholder={
+                      products.length > 0
+                        ? 'Pilih dari katalog atau ketik produk...'
+                        : 'Ganci akrilik 2 sisi 5x5 cm'
+                    }
+                    className="w-full h-9 pl-3 pr-9 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
+                  />
+                  {products.length > 0 && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={dropdownOpen ? 'Tutup daftar produk katalog' : 'Buka daftar produk katalog'}
+                      onClick={() => setDropdownOpen((prev) => !prev)}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${dropdownOpen ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {dropdownOpen && products.length > 0 && (
+                  <div
+                    id={productListId}
+                    role="listbox"
+                    aria-label="Pilih produk dari katalog"
+                    className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-1 popover-shadow z-30"
+                  >
+                    {matchingProducts.length === 0 ? (
+                      <div className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
+                        Tidak ada di katalog. Lanjut ketik sebagai produk custom.
+                      </div>
+                    ) : (
+                      matchingProducts.map((item, idx) => {
+                        const isSelected = appliedProduct?.id === item.id;
+                        const isHighlighted = idx === highlightedIdx;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onMouseEnter={() => setHighlightedIdx(idx)}
+                            onClick={() => applyProductTemplate(item)}
+                            className={`w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                              isHighlighted || isSelected
+                                ? 'bg-[var(--accent-tint)] text-[var(--accent-ink)]'
+                                : 'text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[13px] font-semibold truncate">{item.name}</span>
+                                {isSelected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                              </div>
+                              {item.specs && (
+                                <p className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+                                  {item.specs}
+                                </p>
+                              )}
+                            </div>
+                            <div className="shrink-0 text-right font-mono-num leading-tight">
+                              <div className="text-[12px] font-semibold text-[var(--text)]">
+                                {formatRp(item.pricePerPcs)}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)]">
+                                HPP {formatRp(item.totalHppPerPcs)}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {appliedProduct && (
+                  <p className="mt-1 text-[12px] text-[var(--status-green-ink)]">
+                    Auto-isi dari katalog ({formatRp(appliedProduct.pricePerPcs)}/pcs · HPP{' '}
+                    {formatRp(appliedProduct.totalHppPerPcs)}/pcs). Tetap bisa diubah manual.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -309,11 +515,12 @@ function OrderFormContent({
                 </label>
                 <input
                   id={orderDateId}
+                  name="orderDate"
                   type="date"
                   required
                   value={orderDate}
                   onChange={(e) => setOrderDate(e.target.value)}
-                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)] tabular-nums"
+                  className="w-full h-9 px-3 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
                 />
               </div>
 
@@ -326,6 +533,7 @@ function OrderFormContent({
                 </label>
                 <input
                   id={specsId}
+                  name="specs"
                   type="text"
                   value={specs}
                   onChange={(e) => setSpecs(e.target.value)}
@@ -349,13 +557,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={qtyId}
+                  name="qty"
                   type="text"
                   inputMode="numeric"
                   placeholder="10"
                   value={qty > 0 ? String(qty) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setQty)}
-                  className="w-full h-9 px-3 text-[13px] font-semibold bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-9 px-3 text-[13px] font-semibold font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -368,13 +577,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={priceId}
+                  name="pricePerPcs"
                   type="text"
                   inputMode="numeric"
                   placeholder="6000"
                   value={pricePerPcs > 0 ? String(pricePerPcs) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setPricePerPcs)}
-                  className="w-full h-9 px-3 text-[13px] font-semibold bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-9 px-3 text-[13px] font-semibold font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -382,7 +592,7 @@ function OrderFormContent({
                 <span className="block text-[12px] font-medium text-[var(--text-muted)] mb-1">
                   Total omzet
                 </span>
-                <div className="h-9 px-3 flex items-center text-[14px] font-semibold text-[var(--accent-ink)] bg-[var(--accent-tint)] border border-[var(--border)] rounded-lg tabular-nums">
+                <div className="h-9 px-3 flex items-center text-[14px] font-semibold font-mono-num text-[var(--accent-ink)] bg-[var(--accent-tint)] border border-[var(--accent)]/25 rounded-lg">
                   {formatRp(totalOmzet)}
                 </div>
               </div>
@@ -390,7 +600,7 @@ function OrderFormContent({
           </section>
 
           {/* Section 3: HPP Calculator */}
-          <section className="p-4 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]/60 space-y-3">
+          <section className="p-4 rounded-xl border border-[var(--border)] bg-[var(--canvas)] space-y-3">
             <div className="flex items-center gap-2">
               <Calculator className="w-4 h-4 text-[var(--accent-ink)]" aria-hidden="true" />
               <h3 className="text-[13px] font-semibold text-[var(--text)]">Kalkulator HPP per pcs</h3>
@@ -406,13 +616,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={hppBahanId}
+                  name="bahanBaku"
                   type="text"
                   inputMode="numeric"
                   placeholder="0"
                   value={bahanBaku > 0 ? String(bahanBaku) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setBahanBaku)}
-                  className="w-full h-8 px-2.5 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-8 px-2.5 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -425,13 +636,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={hppTintaId}
+                  name="tintaSablon"
                   type="text"
                   inputMode="numeric"
                   placeholder="0"
                   value={tintaSablon > 0 ? String(tintaSablon) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setTintaSablon)}
-                  className="w-full h-8 px-2.5 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-8 px-2.5 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -444,13 +656,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={hppKerjaId}
+                  name="tenagaKerja"
                   type="text"
                   inputMode="numeric"
                   placeholder="0"
                   value={tenagaKerja > 0 ? String(tenagaKerja) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setTenagaKerja)}
-                  className="w-full h-8 px-2.5 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-8 px-2.5 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -463,13 +676,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={hppKemasanId}
+                  name="kemasan"
                   type="text"
                   inputMode="numeric"
                   placeholder="0"
                   value={kemasan > 0 ? String(kemasan) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setKemasan)}
-                  className="w-full h-8 px-2.5 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-8 px-2.5 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
 
@@ -482,13 +696,14 @@ function OrderFormContent({
                 </label>
                 <input
                   id={hppOverheadId}
+                  name="overhead"
                   type="text"
                   inputMode="numeric"
                   placeholder="0"
                   value={overhead > 0 ? String(overhead) : ''}
                   onFocus={selectOnFocus}
                   onChange={(e) => handleNumericChange(e, setOverhead)}
-                  className="w-full h-8 px-2.5 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                  className="w-full h-8 px-2.5 text-[13px] font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                 />
               </div>
             </div>
@@ -496,7 +711,7 @@ function OrderFormContent({
             <div className="p-3 bg-[var(--surface)] rounded-lg border border-[var(--border)] grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
                 <span className="block text-[12px] text-[var(--text-muted)]">HPP per pcs</span>
-                <p className="text-[13px] font-semibold text-[var(--text)] tabular-nums">
+                <p className="text-[13px] font-semibold font-mono-num text-[var(--text)]">
                   {formatRp(currentHpp.totalHppPerPcs)}
                 </p>
               </div>
@@ -504,13 +719,13 @@ function OrderFormContent({
                 <span className="block text-[12px] text-[var(--text-muted)]">
                   Total HPP ({safeQty} pcs)
                 </span>
-                <p className="text-[13px] font-semibold text-[var(--text)] tabular-nums">
+                <p className="text-[13px] font-semibold font-mono-num text-[var(--text)]">
                   {formatRp(totalHppDisplay)}
                 </p>
               </div>
               <div>
                 <span className="block text-[12px] text-[var(--text-muted)]">Estimasi laba</span>
-                <p className="text-[13px] font-semibold text-[var(--text)] tabular-nums">
+                <p className="text-[13px] font-semibold font-mono-num text-[var(--text)]">
                   {formatRp(profit)}
                 </p>
               </div>
@@ -518,13 +733,7 @@ function OrderFormContent({
                 <span className="block text-[12px] text-[var(--text-muted)]">Margin</span>
                 <div className="mt-0.5">
                   <span
-                    className={`inline-flex items-center gap-1 px-2 h-6 rounded-full border text-[12px] font-medium tabular-nums ${
-                      marginPct >= 30
-                        ? 'bg-[var(--status-green-bg)] text-[var(--status-green-ink)] border-[var(--status-green-border)]'
-                        : marginPct >= 15
-                          ? 'bg-[var(--status-blue-bg)] text-[var(--status-blue-ink)] border-[var(--status-blue-border)]'
-                          : 'bg-[var(--status-amber-bg)] text-[var(--status-amber-ink)] border-[var(--status-amber-border)]'
-                    }`}
+                    className={`inline-flex items-center gap-1 px-2 h-6 rounded-md text-[12px] font-semibold font-mono-num ${getMarginBadgeClass(marginPct)}`}
                   >
                     <TrendingUp className="w-3 h-3" aria-hidden="true" />
                     {formatPercent(marginPct, 1)}
@@ -547,13 +756,14 @@ function OrderFormContent({
                 </label>
                 <select
                   id={paymentStatusId}
+                  name="paymentStatus"
                   value={paymentStatus}
                   onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
-                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
+                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
                 >
-                  <option value="LUNAS">Lunas</option>
-                  <option value="DP">DP (uang muka)</option>
                   <option value="BELUM_LUNAS">Belum lunas</option>
+                  <option value="DP">DP (uang muka)</option>
+                  <option value="LUNAS">Lunas</option>
                 </select>
               </div>
 
@@ -567,15 +777,16 @@ function OrderFormContent({
                   </label>
                   <input
                     id={dpAmountId}
+                    name="dpAmount"
                     type="text"
                     inputMode="numeric"
                     placeholder="0"
                     value={dpAmount > 0 ? String(dpAmount) : ''}
                     onFocus={selectOnFocus}
                     onChange={(e) => handleNumericChange(e, setDpAmount)}
-                    className="w-full h-9 px-3 text-[13px] font-semibold bg-[var(--surface)] border border-[var(--control-border)] rounded-lg tabular-nums"
+                    className="w-full h-9 px-3 text-[13px] font-semibold font-mono-num bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
                   />
-                  <p className="text-[12px] text-[var(--text-muted)] mt-1 tabular-nums">
+                  <p className="text-[12px] text-[var(--text-muted)] mt-1 font-mono-num">
                     Sisa: {formatRp(Math.max(0, totalOmzet - dpAmount))}
                   </p>
                 </div>
@@ -584,7 +795,7 @@ function OrderFormContent({
                   <span className="block text-[12px] font-medium text-[var(--text-muted)] mb-1">
                     Sisa piutang
                   </span>
-                  <div className="h-9 px-3 flex items-center text-[13px] font-semibold bg-[var(--surface-muted)] text-[var(--text)] rounded-lg border border-[var(--border)] tabular-nums">
+                  <div className="h-9 px-3 flex items-center text-[13px] font-semibold font-mono-num bg-[var(--surface-muted)] text-[var(--text)] rounded-lg border border-[var(--border)]">
                     {paymentStatus === 'LUNAS' ? 'Rp 0' : formatRp(totalOmzet)}
                   </div>
                 </div>
@@ -599,9 +810,10 @@ function OrderFormContent({
                 </label>
                 <select
                   id={processStatusId}
+                  name="processStatus"
                   value={processStatus}
                   onChange={(e) => setProcessStatus(e.target.value as ProcessStatus)}
-                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg"
+                  className="w-full h-9 px-3 text-[13px] bg-[var(--surface)] border border-[var(--control-border)] rounded-lg text-[var(--text)]"
                 >
                   <option value="ANTREAN">1. Antrean</option>
                   <option value="SETTING_DESAIN">2. Setting desain</option>
@@ -621,6 +833,7 @@ function OrderFormContent({
                 </label>
                 <textarea
                   id={notesId}
+                  name="notes"
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -633,11 +846,12 @@ function OrderFormContent({
         </form>
 
         {/* Footer */}
-        <div className="shrink-0 px-5 py-3 bg-[var(--surface)] border-t border-[var(--border)] flex items-center justify-end gap-2">
+        <div className="shrink-0 px-5 py-3.5 bg-[var(--surface-elevated)] border-t border-[var(--border)] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[36px] px-4 rounded-lg border border-[var(--control-border)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+            disabled={saving}
+            className="min-h-[38px] px-4 rounded-full bg-[var(--surface-muted)] text-[13px] font-medium text-[var(--text)] hover:brightness-95 transition-[filter]"
           >
             Batal
           </button>
@@ -645,7 +859,7 @@ function OrderFormContent({
             type="submit"
             form="order-form"
             disabled={saving}
-            className="min-h-[36px] px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[13px] font-medium text-white flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            className="min-h-[38px] px-5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[13px] font-semibold text-[var(--accent-fg)] flex items-center gap-1.5 disabled:opacity-60 transition-colors"
           >
             <Save className="w-4 h-4" aria-hidden="true" />
             <span>{saving ? 'Menyimpan...' : 'Simpan pesanan'}</span>
