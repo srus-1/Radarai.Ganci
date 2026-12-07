@@ -473,7 +473,7 @@ describe('Order Form Defaults & Unslop/Antislop Hygiene Checks', () => {
 
     const csvSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/csvExport.ts'), 'utf8');
     assert.ok(csvSrc.includes('Content-Security-Policy'));
-    assert.ok(csvSrc.includes("addEventListener(\n    'afterprint'"));
+    assert.match(csvSrc, /addEventListener\(\s*'afterprint'/);
     assert.ok(csvSrc.includes('mso-number-format: "\\\\@"'));
 
     const nextConfigSrc = fs.readFileSync(path.resolve(process.cwd(), 'next.config.ts'), 'utf8');
