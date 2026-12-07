@@ -1,14 +1,27 @@
 'use client';
 
-import React, { useId, useRef } from 'react';
-import { Search, X } from 'lucide-react';
+import React, { useEffect, useId, useRef } from 'react';
+import { ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+export type ToolbarTabTone = 'mint' | 'lavender' | 'cyan' | 'coral' | 'neutral';
 
 export interface ToolbarTab {
   id: string;
   label: string;
   count?: number;
+  tone?: ToolbarTabTone;
 }
+
+const TAB_PILL_TONES: Record<ToolbarTabTone, string> = {
+  mint: 'bg-[var(--badge-green-bg)] text-[var(--badge-green-fg)]',
+  lavender: 'bg-[var(--badge-purple-bg)] text-[var(--badge-purple-fg)]',
+  cyan: 'bg-[var(--badge-blue-bg)] text-[var(--badge-blue-fg)]',
+  coral: 'bg-[var(--badge-orange-bg)] text-[var(--badge-orange-fg)]',
+  neutral: 'bg-[var(--surface-muted)] text-[var(--text)]',
+};
+
+const DEFAULT_TAB_TONES: ToolbarTabTone[] = ['mint', 'lavender', 'cyan', 'coral'];
 
 export interface ToolbarProps {
   tabs?: ToolbarTab[];
@@ -23,6 +36,7 @@ export interface ToolbarProps {
   searchPlaceholder?: string;
   searchLabel?: string;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  enableShortcut?: boolean;
   rightSlot?: React.ReactNode;
   bulkSlot?: React.ReactNode;
   isBulkActive?: boolean;
@@ -40,9 +54,10 @@ export default function Toolbar({
   activeFilterRow,
   searchValue,
   onSearchChange,
-  searchPlaceholder = 'Cari...',
+  searchPlaceholder = 'Cari',
   searchLabel = 'Cari data',
   searchInputRef,
+  enableShortcut = true,
   rightSlot,
   bulkSlot,
   isBulkActive = false,
@@ -51,7 +66,23 @@ export default function Toolbar({
 }: ToolbarProps) {
   const searchId = useId();
   const mobileSelectId = useId();
+  const internalSearchRef = useRef<HTMLInputElement>(null);
+  const resolvedSearchRef = searchInputRef ?? internalSearchRef;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Working Ctrl+K / Cmd+K shortcut to focus page search cleanly
+  useEffect(() => {
+    if (!enableShortcut || !onSearchChange) return;
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        resolvedSearchRef.current?.focus();
+        resolvedSearchRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [enableShortcut, onSearchChange, resolvedSearchRef]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!tabs || tabs.length === 0 || !onTabChange) return;
@@ -85,10 +116,10 @@ export default function Toolbar({
         role="region"
         aria-label="Aksi pilihan massal"
         className={cn(
-          'flex flex-wrap items-center justify-between gap-2 min-h-[60px] px-5 sm:px-6 py-3',
+          'flex flex-wrap items-center justify-between gap-2 min-h-[54px] px-4 sm:px-5 py-3',
           embeddedInCard
-            ? 'rounded-t-2xl border-b border-[var(--border)] bg-[var(--accent-tint)]'
-            : 'rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-tint)] mb-3',
+            ? 'rounded-[14px] mb-4 bg-[var(--accent-tint)]'
+            : 'rounded-[16px] bg-[var(--accent-tint)] mb-4',
           className
         )}
       >
@@ -97,149 +128,164 @@ export default function Toolbar({
     );
   }
 
+  const hasTabs = Boolean(tabs && tabs.length > 0 && onTabChange);
+  const hasLeftControls = hasTabs || Boolean(filterChips);
+  const hasRightControls = Boolean(onSearchChange || rightSlot);
+
   return (
-    <div
-      className={cn(
-        embeddedInCard
-          ? 'rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]'
-          : 'mb-3',
-        className
-      )}
-    >
+    <div className={cn('mb-4', className)}>
       <div
         className={cn(
-          'flex flex-wrap md:flex-nowrap items-center justify-between gap-2 min-w-0',
-          embeddedInCard ? 'min-h-[64px] px-5 sm:px-6 py-3' : 'min-h-[44px]'
+          'flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-3 min-w-0',
+          embeddedInCard ? 'pb-1' : 'min-h-[44px]'
         )}
       >
-        {/* Left: single-dimension stage tabs (or mobile "Tahap" dropdown) */}
-        <div className="flex items-center gap-2 min-w-0">
-          {tabs && tabs.length > 0 && onTabChange && (
-            <>
-              {collapseTabsOnMobile && (
-                <div className="md:hidden inline-flex items-center gap-1.5 min-w-0">
-                  <label
-                    htmlFor={mobileSelectId}
-                    className="text-[12px] font-medium text-[var(--text-muted)] shrink-0"
-                  >
-                    Tahap
-                  </label>
-                  <select
-                    id={mobileSelectId}
-                    aria-label={tabListLabel}
-                    value={activeTab}
-                    onChange={(e) => onTabChange(e.target.value)}
-                    className="h-9 rounded-lg border border-[var(--control-border)] bg-[var(--surface)] px-2.5 text-[13px] font-medium text-[var(--text)] cursor-pointer"
-                  >
-                    {tabs.map((tab) => (
-                      <option key={tab.id} value={tab.id}>
-                        {tab.label}
-                        {typeof tab.count === 'number' ? ` (${tab.count})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div
-                role="tablist"
-                aria-label={tabListLabel}
-                onKeyDown={handleTabKeyDown}
-                className={cn(
-                  'items-center rounded-xl border border-[var(--border)] bg-[#f1f5f9] p-1 min-w-0 max-w-full',
-                  collapseTabsOnMobile ? 'hidden md:inline-flex' : 'inline-flex flex-wrap'
-                )}
-              >
-                {tabs.map((tab, idx) => {
-                  const selected = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      ref={(el) => {
-                        tabRefs.current[idx] = el;
-                      }}
-                      type="button"
-                      role="tab"
-                      tabIndex={selected ? 0 : -1}
-                      aria-selected={selected}
-                      onClick={() => onTabChange(tab.id)}
-                      className={cn(
-                        'inline-flex shrink min-w-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-all duration-150 ease-out cursor-pointer min-h-[34px]',
-                        selected
-                          ? 'bg-[var(--accent)] text-white shadow-sm'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                      )}
+        {/* Left: Mobile-native selector / horizontally scrollable tabs, Desktop underlined tabs */}
+        {hasLeftControls && (
+          <div className="flex flex-wrap items-center gap-2 min-w-0 w-full md:w-auto max-w-full">
+            {hasTabs && tabs && onTabChange && (
+              <>
+                {collapseTabsOnMobile && (
+                  <div className="md:hidden flex items-center gap-2 w-full min-w-0">
+                    <label
+                      htmlFor={mobileSelectId}
+                      className="text-[12.5px] font-medium text-[var(--text-muted)] shrink-0"
                     >
-                      <span className="truncate">{tab.label}</span>
-                      {typeof tab.count === 'number' && (
-                        <span
-                          className={cn(
-                            'inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums',
-                            selected
-                              ? 'bg-white/20 text-white'
-                              : 'bg-white text-[var(--text-muted)] border border-[var(--border)]'
-                          )}
-                        >
-                          {tab.count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
+                      Tahap
+                    </label>
+                    <div className="relative flex-1 min-w-0">
+                      <select
+                        id={mobileSelectId}
+                        aria-label={tabListLabel}
+                        value={activeTab}
+                        onChange={(e) => onTabChange(e.target.value)}
+                        className="appearance-none h-10 w-full rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] pl-3 pr-9 text-[13px] font-medium text-[var(--text)]"
+                      >
+                        {tabs.map((tab) => (
+                          <option key={tab.id} value={tab.id}>
+                            {tab.label}
+                            {typeof tab.count === 'number' ? ` (${tab.count})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className="w-4 h-4 text-[var(--text-muted)] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                )}
 
-          {filterChips}
-        </div>
+                <div
+                  role="tablist"
+                  aria-label={tabListLabel}
+                  onKeyDown={handleTabKeyDown}
+                  className={cn(
+                    'items-center gap-4 sm:gap-5 border-b border-[var(--border)] min-w-0 max-w-full',
+                    collapseTabsOnMobile
+                      ? 'hidden md:inline-flex'
+                      : 'inline-flex w-full md:w-auto overflow-x-auto'
+                  )}
+                >
+                  {tabs.map((tab, idx) => {
+                    const selected = activeTab === tab.id;
+                    const pillTone = tab.tone ?? DEFAULT_TAB_TONES[idx] ?? 'neutral';
+                    return (
+                      <button
+                        key={tab.id}
+                        ref={(el) => {
+                          tabRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        tabIndex={selected ? 0 : -1}
+                        aria-selected={selected}
+                        onClick={() => onTabChange(tab.id)}
+                        className={cn(
+                          'inline-flex shrink-0 items-center gap-2 min-h-[42px] md:min-h-0 pb-2.5 md:pb-3 -mb-px border-b-2 text-[13px] whitespace-nowrap transition-colors duration-150',
+                          selected
+                            ? 'border-[var(--text)] text-[var(--text)] font-semibold'
+                            : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)] font-medium'
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        {typeof tab.count === 'number' && (
+                          <span
+                            className={cn(
+                              'inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-2 text-[11px] font-bold tabular-nums',
+                              TAB_PILL_TONES[pillTone]
+                            )}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
-        {/* Right: search (max 280px) & Filter popover */}
-        {(onSearchChange || rightSlot) && (
-          <div className="flex items-center gap-2 min-w-0 flex-1 md:flex-initial justify-end">
+            {filterChips}
+          </div>
+        )}
+
+        {/* Right: Full-width mobile search + filter row, natural-width desktop right cluster */}
+        {hasRightControls && (
+          <div className="flex items-center gap-2 w-full md:w-auto md:justify-end min-w-0 pb-0.5">
             {onSearchChange && (
-              <div className="relative flex-1 md:w-[240px] lg:w-[260px] max-w-[280px] min-w-[140px]">
+              <search className="relative flex-1 min-w-0 md:flex-initial md:w-[220px] lg:w-[250px]">
                 <label htmlFor={searchId} className="visually-hidden">
                   {searchLabel}
                 </label>
                 <Search
-                  className="w-4 h-4 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
                 />
                 <input
-                  ref={searchInputRef}
+                  ref={resolvedSearchRef}
                   id={searchId}
                   type="search"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   value={searchValue ?? ''}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={searchPlaceholder}
-                  className="h-10 w-full rounded-xl border border-[var(--border-strong)] bg-[#f8fafc] focus:bg-[var(--surface)] pl-8 pr-7 text-[13px] font-medium text-[var(--text)] placeholder:text-[var(--text-muted)] control-shadow transition-colors"
+                  className="h-10 md:h-9 w-full rounded-full bg-[var(--surface-muted)] pl-9 pr-9 sm:pr-14 text-[13px] text-[var(--text)] placeholder:text-[var(--text-muted)] border border-transparent focus:border-[var(--border-strong)] focus:bg-[var(--surface-elevated)] transition-colors"
                 />
-                {searchValue && (
+                {searchValue ? (
                   <button
                     type="button"
                     onClick={() => onSearchChange('')}
                     aria-label="Bersihkan pencarian"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
+                    className="touch-target-44 absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-row-odd)] hover:text-[var(--text)]"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
+                ) : (
+                  enableShortcut && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden sm:inline-flex items-center gap-0.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-[10.5px] font-semibold text-[var(--text-muted)] pointer-events-none"
+                    >
+                      <kbd className="inline-flex h-5 items-center justify-center rounded-[5px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-1 font-sans text-[10px]">
+                        ⌘K
+                      </kbd>
+                    </span>
+                  )
                 )}
-              </div>
+              </search>
             )}
 
-            {rightSlot}
+            {rightSlot && <div className="shrink-0">{rightSlot}</div>}
           </div>
         )}
       </div>
 
-      {/* Active Filter Chips Row: rendered ONLY when active */}
+      {/* Active Filter Chips / Carry-over info row */}
       {activeFilterRow && (
-        <div
-          className={cn(
-            'flex flex-wrap items-center gap-1.5 py-2.5 border-t border-[var(--border)] bg-[var(--surface-muted)]/60',
-            embeddedInCard ? 'px-5 sm:px-6' : 'px-3 sm:px-4'
-          )}
-        >
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[12px] bg-[var(--surface-elevated)] border border-[var(--border)] px-3.5 py-2">
           {activeFilterRow}
         </div>
       )}

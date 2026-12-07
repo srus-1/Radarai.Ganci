@@ -284,14 +284,14 @@ export function CapexFormModal({ entry, onClose, onSave }: CapexFormModalProps) 
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="min-h-[36px] rounded-lg border border-[var(--control-border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+            className="min-h-[38px] rounded-full bg-[var(--surface-muted)] px-4 text-[13px] font-medium text-[var(--text)] hover:brightness-95"
           >
             Batal
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[36px] rounded-lg bg-[var(--accent)] px-4 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
+            className="min-h-[38px] rounded-full bg-[var(--accent)] px-5 text-[13px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {submitting ? 'Menyimpan...' : 'Simpan capex'}
           </button>
@@ -591,14 +591,14 @@ export function RawMaterialFormModal({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="min-h-[36px] rounded-lg border border-[var(--control-border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+            className="min-h-[38px] rounded-full bg-[var(--surface-muted)] px-4 text-[13px] font-medium text-[var(--text)] hover:brightness-95"
           >
             Batal
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="min-h-[36px] rounded-lg bg-[var(--accent)] px-4 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-60 cursor-pointer"
+            className="min-h-[38px] rounded-full bg-[var(--accent)] px-5 text-[13px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {submitting ? 'Menyimpan...' : 'Simpan bahan'}
           </button>

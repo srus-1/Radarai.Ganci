@@ -1,14 +1,22 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { usePathname } from 'next/navigation';
 import {
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_STORAGE_KEY_WIDTH,
-  SIDEBAR_STORAGE_KEY_COLLAPSED,
   clampSidebarWidth,
   detectSwipeGesture,
 } from '@/lib/sidebar';
+
+const SIDEBAR_COLLAPSED_PREF_KEY = 'radarai_sidebar_collapsed_v2';
 
 export interface SidebarContextType {
   width: number;
@@ -30,7 +38,7 @@ const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   // Default states match SSR to guarantee zero hydration mismatch
   const [width, setWidthState] = useState<number>(SIDEBAR_DEFAULT_WIDTH);
-  const [isCollapsed, setIsCollapsedState] = useState<boolean>(false);
+  const [isCollapsed, setIsCollapsedState] = useState<boolean>(true);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
 
@@ -42,32 +50,31 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     setIsMobileOpen(false);
   }
 
-  // SSR-safe client initialization: asynchronous with unmount guard to prevent cascading renders
+  // SSR-safe client initialization from localStorage on mount
   useEffect(() => {
-    let isMounted = true;
-
-    async function loadSavedPreferences() {
+    let cancelled = false;
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
       try {
         const savedWidth = localStorage.getItem(SIDEBAR_STORAGE_KEY_WIDTH);
-        if (savedWidth !== null && isMounted) {
+        if (savedWidth !== null) {
           const parsed = Number(savedWidth);
           if (!isNaN(parsed) && parsed > 0) {
             setWidthState(clampSidebarWidth(parsed));
           }
         }
-        const savedCollapsed = localStorage.getItem(SIDEBAR_STORAGE_KEY_COLLAPSED);
-        if (savedCollapsed !== null && isMounted) {
+        const savedCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_PREF_KEY);
+        if (savedCollapsed !== null) {
           setIsCollapsedState(savedCollapsed === 'true');
         }
       } catch {
         // Ignore if localStorage is unavailable or disabled
       }
-    }
-
-    void loadSavedPreferences();
+    });
 
     return () => {
-      isMounted = false;
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -85,7 +92,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     setIsCollapsedState((prev) => {
       const next = typeof action === 'function' ? action(prev) : action;
       try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY_COLLAPSED, String(next));
+        localStorage.setItem(SIDEBAR_COLLAPSED_PREF_KEY, String(next));
       } catch {
         // Ignore
       }
@@ -97,7 +104,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     setIsCollapsedState((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY_COLLAPSED, String(next));
+        localStorage.setItem(SIDEBAR_COLLAPSED_PREF_KEY, String(next));
       } catch {
         // Ignore
       }
@@ -177,23 +184,38 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const value = useMemo<SidebarContextType>(
+    () => ({
+      width,
+      isCollapsed,
+      isDragging,
+      isMobileOpen,
+      setWidth,
+      setIsCollapsed,
+      toggleCollapsed,
+      openMobile,
+      closeMobile,
+      toggleMobile,
+      setIsDragging,
+      resetWidth,
+    }),
+    [
+      width,
+      isCollapsed,
+      isDragging,
+      isMobileOpen,
+      setWidth,
+      setIsCollapsed,
+      toggleCollapsed,
+      openMobile,
+      closeMobile,
+      toggleMobile,
+      resetWidth,
+    ]
+  );
+
   return (
-    <SidebarContext.Provider
-      value={{
-        width,
-        isCollapsed,
-        isDragging,
-        isMobileOpen,
-        setWidth,
-        setIsCollapsed,
-        toggleCollapsed,
-        openMobile,
-        closeMobile,
-        toggleMobile,
-        setIsDragging,
-        resetWidth,
-      }}
-    >
+    <SidebarContext.Provider value={value}>
       {children}
     </SidebarContext.Provider>
   );

@@ -44,10 +44,10 @@ export default function RowMenu({
   const computePosition = useCallback(() => {
     if (!buttonRef.current || typeof window === 'undefined') return;
     const rect = buttonRef.current.getBoundingClientRect();
-    const menuWidth = 208;
+    const menuWidth = 220;
     const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
     const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-    const estHeight = Math.min(260, items.length * 38 + 16);
+    const estHeight = Math.min(300, items.length * 38 + 16);
     const spaceBelow = viewportHeight - rect.bottom;
     const placeAbove = spaceBelow < estHeight + 12 && rect.top > estHeight + 12;
     const rawLeft = align === 'right' ? rect.right - menuWidth : rect.left;
@@ -159,12 +159,12 @@ export default function RowMenu({
         aria-label={ariaLabel}
         title={ariaLabel}
         className={cn(
-          'touch-target-44 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] transition-colors cursor-pointer',
-          isOpen && 'bg-[var(--surface-muted)] text-[var(--text)] border-[var(--border)]',
+          'touch-target-44 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-elevated)] text-[var(--text)] hover:brightness-95 transition-[filter]',
+          isOpen && 'ring-2 ring-[var(--focus-ring)]',
           className
         )}
       >
-        <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+        <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
 
       {isOpen &&
@@ -183,7 +183,7 @@ export default function RowMenu({
               bottom: coords.placeAbove ? `${window.innerHeight - coords.top}px` : undefined,
               left: `${coords.left}px`,
             }}
-            className="z-[100] w-[208px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 popover-shadow"
+            className="z-[100] w-[220px] rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-1.5 popover-shadow"
           >
             {items.map((item, idx) => {
               const isDangerFirst =
@@ -206,7 +206,7 @@ export default function RowMenu({
                       item.onSelect();
                     }}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+                      'flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-[13px] font-medium transition-colors disabled:opacity-45',
                       item.tone === 'danger'
                         ? 'text-[var(--status-red-ink)] hover:bg-[var(--status-red-bg)]'
                         : 'text-[var(--text)] hover:bg-[var(--surface-muted)]'

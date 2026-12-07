@@ -95,7 +95,7 @@ export default function OrderDesignDrawer() {
                 <h2 id={titleId} className="text-[16px] font-semibold text-[var(--text)]">
                   Galeri desain
                 </h2>
-                <span className="inline-flex h-6 items-center rounded-full bg-[var(--accent-tint)] px-2 text-[12px] font-medium text-[var(--accent-ink)] tabular-nums">
+                <span className="inline-flex h-6 items-center rounded-md bg-[var(--accent-tint)] px-2 text-[12px] font-medium font-mono-num text-[var(--accent-ink)]">
                   {activeDrawerOrder.orderNumber}
                 </span>
               </div>
@@ -216,10 +216,10 @@ export default function OrderDesignDrawer() {
                               onClick={() =>
                                 void toggleDesignReady(activeDrawerOrder.id, file.id)
                               }
-                              className={`inline-flex h-6 items-center gap-1.5 px-2 rounded-full border text-[12px] font-medium cursor-pointer ${
+                              className={`inline-flex h-6 items-center gap-1.5 px-2.5 rounded-md border text-[12px] font-semibold ${
                                 file.isReadyToPrint
-                                  ? 'bg-[var(--status-green-bg)] text-[var(--status-green-ink)] border-[var(--status-green-border)]'
-                                  : 'bg-[var(--status-amber-bg)] text-[var(--status-amber-ink)] border-[var(--status-amber-border)]'
+                                  ? 'bg-[var(--badge-green-bg)] text-[var(--badge-green-fg)] border-[var(--badge-green-border)]'
+                                  : 'bg-[var(--badge-amber-bg)] text-[var(--badge-amber-fg)] border-[var(--badge-amber-border)]'
                               }`}
                             >
                               {file.isReadyToPrint ? (

@@ -35,6 +35,7 @@ import KpiStrip, { KpiStripItem } from '@/components/shared/KpiStrip';
 import Toolbar, { ToolbarTab } from '@/components/shared/Toolbar';
 import DataTable, { DataTableColumn } from '@/components/shared/DataTable';
 import RowMenu from '@/components/shared/RowMenu';
+import RowActions from '@/components/shared/RowActions';
 import {
   EmptyState,
   ErrorState,
@@ -117,6 +118,17 @@ export default function CapexPage() {
   const [editingCapex, setEditingCapex] = useState<CapexEntry | null>(null);
   const [isMaterialModalOpen, setIsMaterialModalOpen] = useState<boolean>(false);
   const [editingMaterial, setEditingMaterial] = useState<RawMaterialEntry | null>(null);
+  const [expandedCapexIds, setExpandedCapexIds] = useState<string[]>([]);
+  const [expandedMaterialIds, setExpandedMaterialIds] = useState<string[]>([]);
+
+  const toggleExpandCapex = (id: string) =>
+    setExpandedCapexIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  const toggleExpandMaterial = (id: string) =>
+    setExpandedMaterialIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
 
   const [addMenuOpen, setAddMenuOpen] = useState<boolean>(false);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
@@ -338,9 +350,9 @@ export default function CapexPage() {
   );
 
   const tabs: ToolbarTab[] = [
-    { id: 'ALL', label: 'Semua', count: periodCapex.length + periodMaterials.length },
-    { id: 'CAPEX', label: 'Capex', count: periodCapex.length },
-    { id: 'RAW_MATERIAL', label: 'Bahan baku', count: periodMaterials.length },
+    { id: 'ALL', label: 'Semua', count: periodCapex.length + periodMaterials.length, tone: 'mint' },
+    { id: 'CAPEX', label: 'Capex', count: periodCapex.length, tone: 'lavender' },
+    { id: 'RAW_MATERIAL', label: 'Bahan baku', count: periodMaterials.length, tone: 'cyan' },
   ];
 
   // Capex create / edit
@@ -546,31 +558,40 @@ export default function CapexPage() {
     {
       key: 'date',
       header: 'Tanggal',
-      headerClassName: 'w-[84px] 2xl:w-[92px]',
-      cellClassName: 'w-[84px] 2xl:w-[92px] whitespace-nowrap text-[var(--text-muted)] tabular-nums',
+      colWidth: '94px',
+      priority: 'secondary',
+      cellClassName: 'whitespace-nowrap text-[var(--text-muted)] font-mono-num',
       renderCell: (m) => formatDateShort(m.entryDate),
     },
     {
       key: 'name',
-      header: 'Nama bahan',
-      headerClassName: 'min-w-[210px]',
-      cellClassName: 'min-w-[210px] max-w-[270px] 2xl:max-w-[340px]',
+      header: 'Nama Bahan',
+      colWidth: 'auto',
+      priority: 'core',
+      cellClassName: 'min-w-0',
       renderCell: (m) => (
         <div
-          className="font-medium text-[13px] text-[var(--text)] truncate"
-          title={m.notes ? `${m.materialName} — ${m.notes}` : m.materialName}
+          className="min-w-0 leading-tight"
+          title={m.notes ? `${m.materialName}, ${m.notes}` : m.materialName}
         >
-          {m.materialName}
+          <div className="font-semibold text-[13px] text-[var(--text)] truncate">
+            {m.materialName}
+          </div>
+          <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+            {formatDateShort(m.entryDate)} · {formatUnitQty(m.quantity ?? m.qty ?? 1, m.unit)}
+            {m.supplier ? ` · ${m.supplier}` : ''}
+          </div>
         </div>
       ),
     },
     {
       key: 'category',
       header: 'Kategori',
-      headerClassName: 'w-[144px] 2xl:w-[156px]',
-      cellClassName: 'w-[144px] 2xl:w-[156px] whitespace-nowrap',
+      colWidth: '136px',
+      priority: 'secondary',
+      cellClassName: 'whitespace-nowrap',
       renderCell: (m) => (
-        <span className="inline-flex h-6 items-center rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 2xl:px-2 text-[12px] font-medium text-[var(--text)] whitespace-nowrap">
+        <span className="inline-flex h-6 items-center rounded-full bg-[var(--badge-blue-bg)] px-2.5 text-[11.5px] font-semibold text-[var(--badge-blue-fg)] whitespace-nowrap">
           {m.category}
         </span>
       ),
@@ -578,11 +599,12 @@ export default function CapexPage() {
     {
       key: 'supplier',
       header: 'Supplier',
-      headerClassName: 'w-[116px] 2xl:w-[144px]',
-      cellClassName: 'w-[116px] max-w-[128px] 2xl:w-[144px] 2xl:max-w-[164px]',
+      colWidth: '124px',
+      priority: 'secondary',
+      cellClassName: 'min-w-0',
       renderCell: (m) => (
-        <div className="truncate text-[13px] text-[var(--text-muted)]" title={m.supplier || '-'}>
-          {m.supplier || '—'}
+        <div className="truncate text-[12.5px] text-[var(--text-muted)]" title={m.supplier || '-'}>
+          {m.supplier || '-'}
         </div>
       ),
     },
@@ -590,16 +612,18 @@ export default function CapexPage() {
       key: 'volume',
       header: 'Volume',
       align: 'right',
-      headerClassName: 'w-[72px] 2xl:w-[84px]',
-      cellClassName: 'w-[72px] 2xl:w-[84px] whitespace-nowrap tabular-nums',
+      colWidth: '82px',
+      priority: 'secondary',
+      cellClassName: 'whitespace-nowrap font-mono-num',
       renderCell: (m) => formatUnitQty(m.quantity ?? m.qty ?? 1, m.unit),
     },
     {
       key: 'unitPrice',
-      header: 'Harga satuan',
+      header: 'Harga Satuan',
       align: 'right',
-      headerClassName: 'w-[118px] 2xl:w-[136px]',
-      cellClassName: 'w-[118px] 2xl:w-[136px] whitespace-nowrap tabular-nums',
+      colWidth: '148px',
+      priority: 'core',
+      cellClassName: 'whitespace-nowrap font-mono-num',
       renderCell: (m) => {
         const delta = priceDeltaMap.get(m.id);
         return (
@@ -609,13 +633,13 @@ export default function CapexPage() {
             </span>
             {delta && (
               <span
-                title={`${formatRp(delta.prevPrice)} pada ${formatDateShort(delta.prevDate)} → ${formatRp(m.unitPrice)}`}
+                title={`${formatRp(delta.prevPrice)} pada ${formatDateShort(delta.prevDate)} -> ${formatRp(m.unitPrice)}`}
                 aria-label={`Harga satuan ${delta.direction === 'up' ? 'naik' : 'turun'} ${formatPercent(delta.pct)} dari ${formatRp(delta.prevPrice)} pada ${formatDateShort(delta.prevDate)}`}
                 className={cn(
-                  'inline-flex h-5 items-center rounded px-1.5 text-[12px] font-medium tabular-nums border whitespace-nowrap',
+                  'inline-flex h-5 items-center rounded-full px-2 text-[10.5px] font-bold font-mono-num whitespace-nowrap',
                   delta.direction === 'up'
-                    ? 'border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber-ink)]'
-                    : 'border-[var(--status-green-border)] bg-[var(--status-green-bg)] text-[var(--status-green-ink)]'
+                    ? 'bg-[var(--badge-orange-bg)] text-[var(--badge-orange-fg)]'
+                    : 'bg-[var(--badge-green-bg)] text-[var(--badge-green-fg)]'
                 )}
               >
                 {delta.direction === 'up' ? '▲' : '▼'} {formatPercent(delta.pct)}
@@ -629,52 +653,43 @@ export default function CapexPage() {
       key: 'total',
       header: 'Total',
       align: 'right',
-      headerClassName: 'w-[92px] 2xl:w-[104px]',
-      cellClassName: 'w-[92px] 2xl:w-[104px] whitespace-nowrap tabular-nums font-semibold text-[var(--text)]',
+      colWidth: '112px',
+      priority: 'core',
+      cellClassName: 'whitespace-nowrap font-mono-num font-semibold text-[var(--text)]',
       renderCell: (m) => formatRp(m.totalAmount),
     },
     {
       key: 'actions',
-      header: <span className="visually-hidden">Aksi</span>,
+      header: 'Aksi',
       align: 'right',
-      headerClassName: 'w-[64px] 2xl:w-[72px]',
-      cellClassName: 'w-[64px] 2xl:w-[72px] whitespace-nowrap',
+      colWidth: '132px',
+      priority: 'core',
+      cellClassName: 'whitespace-nowrap',
       renderCell: (m) => (
-        <div className="inline-flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingMaterial(m);
-              setIsMaterialModalOpen(true);
-            }}
-            aria-label={`Edit bahan baku ${m.materialName}`}
-            title="Edit"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
-          >
-            <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <RowMenu
-            ariaLabel={`Menu aksi untuk ${m.materialName}`}
-            items={[
-              {
-                id: 'edit',
-                label: 'Edit catatan',
-                icon: <Edit2 className="w-3.5 h-3.5" />,
-                onSelect: () => {
-                  setEditingMaterial(m);
-                  setIsMaterialModalOpen(true);
-                },
+        <RowActions
+          itemLabel={`bahan baku ${m.materialName}`}
+          isExpanded={expandedMaterialIds.includes(m.id)}
+          onToggleExpand={() => toggleExpandMaterial(m.id)}
+          onDelete={() => handleSoftDeleteMaterial(m)}
+          menuItems={[
+            {
+              id: 'edit',
+              label: 'Edit catatan',
+              icon: <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                setEditingMaterial(m);
+                setIsMaterialModalOpen(true);
               },
-              {
-                id: 'delete',
-                label: 'Hapus',
-                icon: <Trash2 className="w-3.5 h-3.5" />,
-                tone: 'danger',
-                onSelect: () => handleSoftDeleteMaterial(m),
-              },
-            ]}
-          />
-        </div>
+            },
+            {
+              id: 'delete',
+              label: 'Hapus',
+              icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'danger',
+              onSelect: () => handleSoftDeleteMaterial(m),
+            },
+          ]}
+        />
       ),
     },
   ];
@@ -683,31 +698,39 @@ export default function CapexPage() {
     {
       key: 'date',
       header: 'Tanggal',
-      headerClassName: 'w-[96px]',
-      cellClassName: 'w-[96px] whitespace-nowrap text-[var(--text-muted)] tabular-nums',
+      colWidth: '104px',
+      priority: 'secondary',
+      cellClassName: 'whitespace-nowrap text-[var(--text-muted)] font-mono-num',
       renderCell: (c) => formatDateShort(c.entryDate),
     },
     {
       key: 'name',
-      header: 'Nama aset / barang',
-      headerClassName: 'min-w-[240px]',
-      cellClassName: 'min-w-[240px] max-w-[420px]',
+      header: 'Nama Aset / Barang',
+      colWidth: 'auto',
+      priority: 'core',
+      cellClassName: 'min-w-0',
       renderCell: (c) => (
         <div
-          className="font-medium text-[13px] text-[var(--text)] truncate"
-          title={c.description ? `${c.itemName} — ${c.description}` : c.itemName}
+          className="min-w-0 leading-tight"
+          title={c.description ? `${c.itemName}, ${c.description}` : c.itemName}
         >
-          {c.itemName}
+          <div className="font-semibold text-[13px] text-[var(--text)] truncate">
+            {c.itemName}
+          </div>
+          <div className="text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+            {formatDateShort(c.entryDate)} · {c.category}
+          </div>
         </div>
       ),
     },
     {
       key: 'category',
       header: 'Kategori',
-      headerClassName: 'w-[180px]',
-      cellClassName: 'w-[180px] whitespace-nowrap',
+      colWidth: '164px',
+      priority: 'secondary',
+      cellClassName: 'whitespace-nowrap',
       renderCell: (c) => (
-        <span className="inline-flex h-6 items-center rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-2 text-[12px] font-medium text-[var(--text)] whitespace-nowrap">
+        <span className="inline-flex h-6 items-center rounded-full bg-[var(--badge-purple-bg)] px-2.5 text-[11.5px] font-semibold text-[var(--badge-purple-fg)] whitespace-nowrap">
           {c.category}
         </span>
       ),
@@ -716,62 +739,53 @@ export default function CapexPage() {
       key: 'amount',
       header: 'Total',
       align: 'right',
-      headerClassName: 'w-[130px]',
-      cellClassName: 'w-[130px] whitespace-nowrap tabular-nums font-semibold text-[var(--text)]',
+      colWidth: '126px',
+      priority: 'core',
+      cellClassName: 'whitespace-nowrap font-mono-num font-semibold text-[var(--text)]',
       renderCell: (c) => formatRp(c.amount),
     },
     {
       key: 'actions',
-      header: <span className="visually-hidden">Aksi</span>,
+      header: 'Aksi',
       align: 'right',
-      headerClassName: 'w-[72px]',
-      cellClassName: 'w-[72px] whitespace-nowrap',
+      colWidth: '132px',
+      priority: 'core',
+      cellClassName: 'whitespace-nowrap',
       renderCell: (c) => (
-        <div className="inline-flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingCapex(c);
-              setIsCapexModalOpen(true);
-            }}
-            aria-label={`Edit capex ${c.itemName}`}
-            title="Edit"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
-          >
-            <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <RowMenu
-            ariaLabel={`Menu aksi untuk ${c.itemName}`}
-            items={[
-              {
-                id: 'edit',
-                label: 'Edit capex',
-                icon: <Edit2 className="w-3.5 h-3.5" />,
-                onSelect: () => {
-                  setEditingCapex(c);
-                  setIsCapexModalOpen(true);
-                },
+        <RowActions
+          itemLabel={`capex ${c.itemName}`}
+          isExpanded={expandedCapexIds.includes(c.id)}
+          onToggleExpand={() => toggleExpandCapex(c.id)}
+          onDelete={() => handleSoftDeleteCapex(c)}
+          menuItems={[
+            {
+              id: 'edit',
+              label: 'Edit capex',
+              icon: <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                setEditingCapex(c);
+                setIsCapexModalOpen(true);
               },
-              {
-                id: 'delete',
-                label: 'Hapus',
-                icon: <Trash2 className="w-3.5 h-3.5" />,
-                tone: 'danger',
-                onSelect: () => handleSoftDeleteCapex(c),
-              },
-            ]}
-          />
-        </div>
+            },
+            {
+              id: 'delete',
+              label: 'Hapus',
+              icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'danger',
+              onSelect: () => handleSoftDeleteCapex(c),
+            },
+          ]}
+        />
       ),
     },
   ];
 
-  const primaryButtonLabel =
-    activeTab === 'CAPEX'
-      ? 'Tambah capex'
-      : activeTab === 'RAW_MATERIAL'
-        ? 'Tambah bahan'
-        : 'Tambah';
+  const PRIMARY_ADD_LABELS: Record<'ALL' | 'CAPEX' | 'RAW_MATERIAL', string> = {
+    ALL: 'Tambah',
+    CAPEX: 'Tambah capex',
+    RAW_MATERIAL: 'Tambah bahan',
+  };
+  const primaryButtonLabel = PRIMARY_ADD_LABELS[activeTab];
 
   const handlePrimaryClick = () => {
     if (activeTab === 'CAPEX') {
@@ -825,7 +839,7 @@ export default function CapexPage() {
                 aria-controls={exportMenuOpen ? exportMenuId : undefined}
                 title="Unduh laporan"
                 onClick={() => setExportMenuOpen((prev) => !prev)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--surface-muted)] text-[14px] font-medium text-[var(--text)] hover:brightness-95 transition-[filter]"
               >
                 <span aria-hidden="true">⋯</span>
               </button>
@@ -835,7 +849,7 @@ export default function CapexPage() {
                   id={exportMenuId}
                   role="menu"
                   aria-label="Opsi unduhan laporan pengeluaran"
-                  className="absolute right-0 mt-1.5 w-60 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 popover-shadow z-50"
+                  className="absolute right-0 mt-1.5 w-60 rounded-[16px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-1.5 popover-shadow z-50"
                 >
                   <div className="px-2.5 py-1 text-[12px] font-semibold text-[var(--text-muted)]">
                     Bahan baku ({filteredMaterials.length})
@@ -952,13 +966,19 @@ export default function CapexPage() {
                 aria-haspopup={activeTab === 'ALL' ? 'menu' : undefined}
                 aria-expanded={activeTab === 'ALL' ? addMenuOpen : undefined}
                 aria-controls={activeTab === 'ALL' && addMenuOpen ? addMenuId : undefined}
-                className="inline-flex h-9 min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer whitespace-nowrap"
+                className="inline-flex h-[38px] items-center gap-2.5 rounded-full bg-[var(--accent)] pl-4 pr-2.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" aria-hidden="true" />
                 <span>{primaryButtonLabel}</span>
-                {activeTab === 'ALL' && (
-                  <ChevronDown className="w-3.5 h-3.5 opacity-90" aria-hidden="true" />
-                )}
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-fg)] text-[#ffffff]"
+                >
+                  {activeTab === 'ALL' ? (
+                    <ChevronDown className="w-3 h-3" strokeWidth={2.6} />
+                  ) : (
+                    <Plus className="w-3 h-3" strokeWidth={2.6} />
+                  )}
+                </span>
               </button>
 
               {activeTab === 'ALL' && addMenuOpen && (
@@ -966,7 +986,7 @@ export default function CapexPage() {
                   id={addMenuId}
                   role="menu"
                   aria-label="Pilih jenis catatan baru"
-                  className="absolute right-0 mt-1.5 w-48 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] p-1 popover-shadow z-50"
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-48 max-w-[calc(100vw-2rem)] rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-1.5 popover-shadow z-50"
                 >
                   <button
                     type="button"
@@ -1018,7 +1038,7 @@ export default function CapexPage() {
             searchValue={searchQuery}
             onSearchChange={setSearchQuery}
             searchLabel="Cari capex atau bahan baku"
-            searchPlaceholder="Cari nama barang, bahan, atau supplier..."
+            searchPlaceholder="Cari nama barang, bahan, atau supplier"
           />
 
           {hasActiveSearch && bothFilteredEmpty ? (
@@ -1056,12 +1076,12 @@ export default function CapexPage() {
                         />
                       )
                     ) : (
-                      <div className="flex min-h-[56px] items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2">
+                      <div className="flex min-h-[56px] items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2">
                         <span
                           id="capex-section-heading"
                           className="text-[13px] text-[var(--text-muted)]"
                         >
-                          Belum ada belanja modal.
+                          Belum ada belanja modal
                         </span>
                         <button
                           type="button"
@@ -1095,16 +1115,40 @@ export default function CapexPage() {
                         rows={filteredCapex}
                         getRowId={(c) => c.id}
                         columns={capexColumns}
-                        renderMobileCard={(c) => (
-                          <article className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 space-y-1">
+                        fixedLayout
+                        expandTriggerInActions
+                        expandedIds={expandedCapexIds}
+                        onToggleExpand={toggleExpandCapex}
+                        renderExpandedRow={(c) => (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
+                            <div>
+                              <span className="block text-[12px] text-[var(--text-muted)]">Tanggal & Kategori</span>
+                              <span className="font-medium font-mono-num">{formatDateShort(c.entryDate)}</span> ·{' '}
+                              <span className="font-semibold">{c.category}</span>
+                            </div>
+                            <div>
+                              <span className="block text-[12px] text-[var(--text-muted)]">Total Nilai</span>
+                              <span className="font-bold font-mono-num">{formatRp(c.amount)}</span>
+                            </div>
+                            <div>
+                              <span className="block text-[12px] text-[var(--text-muted)]">Deskripsi</span>
+                              <span>{c.description || 'Tidak ada catatan tambahan'}</span>
+                            </div>
+                          </div>
+                        )}
+                        renderMobileCard={(c, { isExpanded }) => (
+                          <article className="rounded-[16px] bg-[var(--surface-elevated)] px-3.5 py-3 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
-                              <span
-                                className="font-medium text-[13px] text-[var(--text)] truncate"
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandCapex(c.id)}
+                                aria-expanded={isExpanded}
+                                className="min-w-0 flex-1 text-left font-semibold text-[13.5px] text-[var(--text)] truncate"
                                 title={c.itemName}
                               >
                                 {c.itemName}
-                              </span>
-                              <span className="font-semibold text-[13px] text-[var(--text)] tabular-nums shrink-0">
+                              </button>
+                              <span className="font-semibold text-[13px] font-mono-num text-[var(--text)] shrink-0">
                                 {formatRp(c.amount)}
                               </span>
                             </div>
@@ -1112,7 +1156,7 @@ export default function CapexPage() {
                               <span className="truncate">
                                 {c.category} · {formatDateShort(c.entryDate)}
                               </span>
-                              <div className="inline-flex items-center gap-2.5 shrink-0">
+                              <div className="inline-flex items-center gap-2 shrink-0">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1120,7 +1164,7 @@ export default function CapexPage() {
                                     setIsCapexModalOpen(true);
                                   }}
                                   aria-label={`Edit capex ${c.itemName}`}
-                                  className="touch-target-44 inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
+                                  className="touch-target-44 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text)]"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
@@ -1130,7 +1174,7 @@ export default function CapexPage() {
                                     {
                                       id: 'delete',
                                       label: 'Hapus',
-                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
                                       tone: 'danger',
                                       onSelect: () => handleSoftDeleteCapex(c),
                                     },
@@ -1138,6 +1182,12 @@ export default function CapexPage() {
                                 />
                               </div>
                             </div>
+                            {isExpanded && (
+                              <div className="pt-2 border-t border-[var(--border)] text-[12.5px] text-[var(--text-muted)]">
+                                <span className="font-medium text-[var(--text)]">Deskripsi: </span>
+                                {c.description || 'Tidak ada catatan tambahan'}
+                              </div>
+                            )}
                           </article>
                         )}
                       />
@@ -1174,12 +1224,12 @@ export default function CapexPage() {
                         />
                       )
                     ) : (
-                      <div className="flex min-h-[56px] items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2">
+                      <div className="flex min-h-[56px] items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2">
                         <span
                           id="materials-section-heading"
                           className="text-[13px] text-[var(--text-muted)]"
                         >
-                          Belum ada pembelian bahan baku pada periode ini.
+                          Belum ada pembelian bahan baku pada periode ini
                         </span>
                         <button
                           type="button"
@@ -1213,19 +1263,46 @@ export default function CapexPage() {
                         rows={filteredMaterials}
                         getRowId={(m) => m.id}
                         columns={materialColumns}
-                        renderMobileCard={(m) => {
+                        fixedLayout
+                        expandTriggerInActions
+                        expandedIds={expandedMaterialIds}
+                        onToggleExpand={toggleExpandMaterial}
+                        renderExpandedRow={(m) => (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
+                            <div className="space-y-1">
+                              <span className="block text-[12px] text-[var(--text-muted)]">Tanggal & Supplier</span>
+                              <p className="font-medium font-mono-num">{formatDateShort(m.entryDate)}</p>
+                              <p>Supplier: <strong className="font-semibold">{m.supplier || '-'}</strong></p>
+                              <p>Kategori: <strong className="font-semibold">{m.category}</strong></p>
+                            </div>
+                            <div className="space-y-1 font-mono-num">
+                              <span className="block font-sans text-[12px] text-[var(--text-muted)]">Volume & Harga</span>
+                              <p>Volume: {formatUnitQty(m.quantity ?? m.qty ?? 1, m.unit)}</p>
+                              <p>Satuan: {formatRp(m.unitPrice)}</p>
+                              <p className="font-bold">Total: {formatRp(m.totalAmount)}</p>
+                            </div>
+                            <div className="space-y-1">
+                              <span className="block text-[12px] text-[var(--text-muted)]">Catatan</span>
+                              <p>{m.notes || 'Tidak ada catatan tambahan'}</p>
+                            </div>
+                          </div>
+                        )}
+                        renderMobileCard={(m, { isExpanded }) => {
                           const delta = priceDeltaMap.get(m.id);
                           return (
-                            <article className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 space-y-1">
+                            <article className="rounded-[16px] bg-[var(--surface-elevated)] px-3.5 py-3 space-y-1.5">
                               {/* Line 1 */}
                               <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className="font-medium text-[13px] text-[var(--text)] truncate"
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandMaterial(m.id)}
+                                  aria-expanded={isExpanded}
+                                  className="min-w-0 flex-1 text-left font-semibold text-[13.5px] text-[var(--text)] truncate"
                                   title={m.materialName}
                                 >
                                   {m.materialName}
-                                </span>
-                                <span className="font-semibold text-[13px] text-[var(--text)] tabular-nums shrink-0">
+                                </button>
+                                <span className="font-semibold text-[13px] font-mono-num text-[var(--text)] shrink-0">
                                   {formatRp(m.totalAmount)}
                                 </span>
                               </div>
@@ -1235,15 +1312,15 @@ export default function CapexPage() {
                                 <span className="truncate">
                                   {m.supplier || m.category} · {formatUnitQty(m.quantity ?? m.qty ?? 1, m.unit)}
                                 </span>
-                                <span className="tabular-nums shrink-0 inline-flex items-center gap-1">
+                                <span className="font-mono-num shrink-0 inline-flex items-center gap-1">
                                   <span>{formatRp(m.unitPrice)}/unit</span>
                                   {delta && (
                                     <span
                                       className={cn(
-                                        'rounded px-1 text-[12px] font-medium',
+                                        'rounded-full px-1.5 py-0.5 text-[10.5px] font-bold',
                                         delta.direction === 'up'
-                                          ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber-ink)]'
-                                          : 'bg-[var(--status-green-bg)] text-[var(--status-green-ink)]'
+                                          ? 'bg-[var(--badge-orange-bg)] text-[var(--badge-orange-fg)]'
+                                          : 'bg-[var(--badge-green-bg)] text-[var(--badge-green-fg)]'
                                       )}
                                     >
                                       {delta.direction === 'up' ? '▲' : '▼'} {formatPercent(delta.pct)}
@@ -1254,10 +1331,10 @@ export default function CapexPage() {
 
                               {/* Line 3 */}
                               <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]">
-                                <span className="tabular-nums truncate">
+                                <span className="font-mono-num truncate">
                                   {formatDateShort(m.entryDate)} · {m.category}
                                 </span>
-                                <div className="inline-flex items-center gap-2.5 shrink-0">
+                                <div className="inline-flex items-center gap-2 shrink-0">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1265,7 +1342,7 @@ export default function CapexPage() {
                                       setIsMaterialModalOpen(true);
                                     }}
                                     aria-label={`Edit bahan baku ${m.materialName}`}
-                                    className="touch-target-44 inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border)] text-[var(--text-muted)] cursor-pointer"
+                                    className="touch-target-44 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text)]"
                                   >
                                     <Edit2 className="w-3.5 h-3.5" aria-hidden="true" />
                                   </button>
@@ -1275,7 +1352,7 @@ export default function CapexPage() {
                                       {
                                         id: 'delete',
                                         label: 'Hapus',
-                                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                                        icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
                                         tone: 'danger',
                                         onSelect: () => handleSoftDeleteMaterial(m),
                                       },
@@ -1283,6 +1360,19 @@ export default function CapexPage() {
                                   />
                                 </div>
                               </div>
+
+                              {isExpanded && (
+                                <div className="pt-2 border-t border-[var(--border)] text-[12.5px] text-[var(--text-muted)] space-y-0.5">
+                                  <p>
+                                    <span className="font-medium text-[var(--text)]">Supplier: </span>
+                                    {m.supplier || '-'}
+                                  </p>
+                                  <p>
+                                    <span className="font-medium text-[var(--text)]">Catatan: </span>
+                                    {m.notes || 'Tidak ada catatan tambahan'}
+                                  </p>
+                                </div>
+                              )}
                             </article>
                           );
                         }}

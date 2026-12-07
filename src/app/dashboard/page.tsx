@@ -62,7 +62,7 @@ export default function DashboardPage() {
         id: 'dashboard-receivables',
         label: 'Piutang',
         primary: true,
-        tone: hasReceivable ? 'amber' : 'default',
+        tone: hasReceivable ? 'red' : 'default',
         value: formatRp(settlement.receivableAmount),
         supportingText:
           settlement.unpaidOrdersCount > 0
@@ -82,6 +82,7 @@ export default function DashboardPage() {
       {
         id: 'dashboard-profit',
         label: 'Laba bersih',
+        tone: 'green',
         value: formatRp(metrics.totalProfit),
         supportingText: `Margin gabungan ${formatPercent(metrics.averageMarginPct)}`,
       },
@@ -126,23 +127,23 @@ export default function DashboardPage() {
       ) : (
         <>
           {selectedOrderIds.length > 0 && (
-            <div
+              <div
               role="region"
               aria-label="Filter pilihan pesanan aktif"
-              className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-tint)] px-3.5 py-2.5 text-[13px] text-[var(--accent-ink)]"
+              className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-[16px] bg-[var(--accent-tint)] px-4 py-3 text-[13px] text-[var(--accent-ink)]"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <Filter className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
                   Menampilkan rekapan untuk{' '}
-                  <strong className="font-semibold">{scopedOrders.length} pesanan terpilih.</strong>
+                  <strong className="font-bold">{scopedOrders.length} pesanan terpilih.</strong>
                 </span>
               </div>
 
               <button
                 type="button"
                 onClick={clearSelectedOrders}
-                className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-md border border-[var(--accent)]/40 bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--accent-ink)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
+                className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12px] font-semibold text-[var(--text)] hover:brightness-95 shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Kembali ke {formatMonthLabel(selectedMonth)}</span>
@@ -163,7 +164,7 @@ export default function DashboardPage() {
             />
           ) : (
             <>
-              <KpiStrip items={kpiItems} />
+              <KpiStrip items={kpiItems} boldNumbers />
               <MonthlyProfitChart
                 data={
                   selectedOrderIds.length > 0

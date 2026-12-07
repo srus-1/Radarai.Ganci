@@ -1,72 +1,181 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #eef2f6;
-  --color-bg: #eef2f6;
-  --color-surface: #ffffff;
-  --color-surface-muted: #f8fafc;
-  --color-border: #e2e8f0;
-  --color-border-strong: #cbd5e1;
-  --color-text: #0f172a;
-  --color-text-muted: #475569;
+  --color-canvas: #ffffff;
+  --color-bg: #ffffff;
+  --color-sidebar: #f9f9f9;
+  --color-surface: #f9f9f9;
+  --color-surface-elevated: #ffffff;
+  --color-surface-muted: #efefef;
+  --color-surface-header: #f9f9f9;
+  --color-border: #eaeaea;
+  --color-border-strong: #e5e5e5;
+  --color-text: #111111;
+  --color-text-muted: #5c5c5e;
 
-  --color-primary: #2563eb;
-  --color-primary-hover: #1d4ed8;
-  --color-accent: #2563eb;
-  --color-accent-hover: #1d4ed8;
-  --color-accent-fg: #ffffff;
-  --color-accent-tint: #eff6ff;
-  --color-accent-ink: #1e40af;
+  --color-primary: #9fedaa;
+  --color-primary-hover: #8be598;
+  --color-accent: #9fedaa;
+  --color-accent-hover: #8be598;
+  --color-accent-fg: #0f2e17;
+  --color-accent-tint: #e8faec;
+  --color-accent-ink: #0f5126;
 
-  --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-plus-jakarta-sans), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
-  --canvas: #eef2f6;
-  --bg: #eef2f6;
-  --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --control-border: #64748b;
-  --text: #0f172a;
-  --text-muted: #475569;
+  /* Inverted Soft-Surface Hierarchy (Extracted from Referensi.jpg) */
+  --canvas: #ffffff;
+  --bg: #ffffff;
+  --sidebar-bg: #f9f9f9;
+  --surface: #f9f9f9;
+  --surface-elevated: #ffffff;
+  --surface-muted: #efefef;
+  --surface-row-odd: #eeeeee;
+  --surface-header: #f9f9f9;
+  --border: #eaeaea;
+  --border-strong: #e5e5e5;
+  --control-border: #76767a;
+  --text: #111111;
+  --text-secondary: #4b4b4e;
+  --text-muted: #5c5c5e;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-fg: #ffffff;
-  --accent-tint: #eff6ff;
-  --accent-ink: #1e40af;
+  /* Primary Fresh Mint Accent (WCAG AAA 10.66:1) */
+  --accent: #9fedaa;
+  --accent-hover: #8be598;
+  --accent-fg: #0f2e17;
+  --accent-tint: #e8faec;
+  --accent-ink: #0f5126;
+  --focus-ring: #0f5126;
 
-  --status-green-bg: #dcfce7;
+  /* Referensi.jpg Semantic Pill Badges (Verified AA/AAA deep ink) */
+  --badge-green-bg: #9fedaa;
+  --badge-green-fg: #0f2e17;
+  --badge-green-border: #88df95;
+
+  --badge-orange-bg: #e57a7d;
+  --badge-orange-fg: #3b080b;
+  --badge-orange-border: #d9666a;
+
+  --badge-amber-bg: #fde68a;
+  --badge-amber-fg: #3b2204;
+  --badge-amber-border: #f3d259;
+
+  --badge-blue-bg: #b6ebf2;
+  --badge-blue-fg: #0b353d;
+  --badge-blue-border: #9bdce5;
+
+  --badge-purple-bg: #c4b5fd;
+  --badge-purple-fg: #1d1440;
+  --badge-purple-border: #b09df9;
+
+  --badge-red-bg: #e57a7d;
+  --badge-red-fg: #3b080b;
+  --badge-red-border: #d9666a;
+
+  --badge-neutral-bg: #c4b5fd;
+  --badge-neutral-fg: #1d1440;
+  --badge-neutral-border: #b09df9;
+
+  /* Danger circular action button */
+  --danger-circle-bg: #de666a;
+  --danger-circle-fg: #ffffff;
+
+  /* Tinted status surfaces & trends (alerts, banners, WA icon, chart) */
+  --status-green-bg: #e8faec;
   --status-green-ink: #15803d;
-  --status-green-border: #bbf7d0;
+  --status-green-border: #b7ebbf;
 
-  --status-amber-bg: #ffedd5;
-  --status-amber-ink: #c2410c;
-  --status-amber-border: #fed7aa;
+  --status-amber-bg: #fef3c7;
+  --status-amber-ink: #92400e;
+  --status-amber-border: #f5d67b;
 
-  --status-blue-bg: #dbeafe;
-  --status-blue-ink: #1d4ed8;
-  --status-blue-border: #bfdbfe;
+  --status-blue-bg: #e6f7fa;
+  --status-blue-ink: #0b4f5c;
+  --status-blue-border: #b6ebf2;
 
-  --status-red-bg: #ffe4e6;
-  --status-red-ink: #be123c;
-  --status-red-border: #fecdd3;
+  --status-red-bg: #fdebec;
+  --status-red-ink: #c23b2b;
+  --status-red-border: #f2bfc1;
 
-  --status-purple-bg: #f3e8ff;
-  --status-purple-ink: #6d28d9;
-  --status-purple-border: #e9d5ff;
+  --status-purple-bg: #f1edff;
+  --status-purple-ink: #3b2280;
+  --status-purple-border: #d7cbfe;
 
-  --status-neutral-bg: #e0e7ff;
-  --status-neutral-ink: #3730a3;
-  --status-neutral-border: #c7d2fe;
+  --status-neutral-bg: #efefef;
+  --status-neutral-ink: #3c3c40;
+  --status-neutral-border: #dfdfdf;
 
-  /* Elevated shadows inspired by Puzzler reference UI */
-  --shadow-card: 0 10px 30px -5px rgba(15, 23, 42, 0.07), 0 4px 12px -2px rgba(15, 23, 42, 0.04);
-  --shadow-control: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-  --shadow-accent: 0 6px 16px -3px rgba(37, 99, 235, 0.35);
-  --shadow-overlay: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.07);
+  /* Chart colors */
+  --chart-grid: #e5e5e5;
+  --chart-axis: #5c5c5e;
+  --chart-omzet: #1f2922;
+  --chart-profit: #58c973;
+
+  /* Flat soft-surface elevation (zero shadow on cards, crisp shadow on overlays) */
+  --shadow-card: none;
+  --shadow-control: none;
+  --shadow-overlay: 0 14px 34px -6px rgba(17, 17, 17, 0.14), 0 4px 12px -2px rgba(17, 17, 17, 0.08);
+
+  --ease-workshop: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.dark {
+  color-scheme: dark;
+  --canvas: #121413;
+  --bg: #121413;
+  --sidebar-bg: #181b19;
+  --surface: #1a1e1c;
+  --surface-elevated: #202522;
+  --surface-muted: #262c28;
+  --surface-row-odd: #232825;
+  --surface-header: #1a1e1c;
+  --border: #2a302d;
+  --border-strong: #343c37;
+  --control-border: #55615a;
+  --text: #f3f5f4;
+  --text-secondary: #b9c0bc;
+  --text-muted: #9aa39e;
+
+  --accent: #9fedaa;
+  --accent-hover: #8be598;
+  --accent-fg: #0f2e17;
+  --accent-tint: #1b3123;
+  --accent-ink: #9fedaa;
+  --focus-ring: #9fedaa;
+
+  --status-green-bg: #193022;
+  --status-green-ink: #6ee79c;
+  --status-green-border: #285239;
+
+  --status-amber-bg: #332712;
+  --status-amber-ink: #fcd34d;
+  --status-amber-border: #59441e;
+
+  --status-blue-bg: #152d33;
+  --status-blue-ink: #7dd3fc;
+  --status-blue-border: #254e59;
+
+  --status-red-bg: #361a1c;
+  --status-red-ink: #f28b82;
+  --status-red-border: #612c30;
+
+  --status-purple-bg: #26203d;
+  --status-purple-ink: #c4b5fd;
+  --status-purple-border: #403666;
+
+  --status-neutral-bg: #262c28;
+  --status-neutral-ink: #d4dad6;
+  --status-neutral-border: #363f3a;
+
+  --chart-grid: #2c332f;
+  --chart-axis: #9aa39e;
+  --chart-omzet: #d4dad6;
+  --chart-profit: #9fedaa;
+
+  --shadow-overlay: 0 18px 40px -6px rgba(0, 0, 0, 0.55), 0 4px 14px -2px rgba(0, 0, 0, 0.35);
 }
 
 @layer base {
@@ -81,13 +190,41 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     min-height: 100vh;
     overflow-x: hidden;
   }
 
+  /* Antislop R-39: pointer affordance on every enabled interactive control */
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="submit"],
+  input[type="button"],
+  input[type="reset"],
+  input[type="range"],
+  input[type="color"] {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   *:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -102,11 +239,25 @@
   dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
-    background-color: rgba(24, 24, 27, 0.45);
+    background-color: rgba(17, 17, 17, 0.45);
+  }
+
+  /* Prevent duplicate browser-native search cancel button next to custom clear control */
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
   }
 }
 
 .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -134,24 +285,23 @@
   box-shadow: var(--shadow-control);
 }
 
-.accent-shadow {
-  box-shadow: var(--shadow-accent);
-}
+/* Preserves compact visual controls inside mobile cards while meeting 44px touch target bounds.
+   Layered in @layer components so Tailwind @layer utilities (absolute/fixed/sticky) always win. */
+@layer components {
+  @media (max-width: 767px), (pointer: coarse) {
+    .touch-target-44 {
+      position: relative;
+    }
 
-/* Preserves compact visual controls inside <=120px mobile cards while meeting 44px touch target bounds */
-@media (max-width: 767px), (pointer: coarse) {
-  .touch-target-44 {
-    position: relative;
-  }
-
-  .touch-target-44::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    min-width: 44px;
-    min-height: 44px;
+    .touch-target-44::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 }
 
@@ -165,12 +315,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d0cec7;
-  border-radius: 3px;
+  background: var(--border-strong);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #a5a29b;
+  background: var(--text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

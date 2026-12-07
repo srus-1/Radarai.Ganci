@@ -1,21 +1,52 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useSidebar } from '@/context/SidebarContext';
 
 export interface DataTableColumn<T> {
   key: string;
   header: React.ReactNode;
   align?: 'left' | 'right' | 'center';
   colWidth?: string;
-  stickyRight?: boolean;
+  priority?: 'core' | 'secondary';
   sortable?: boolean;
   sortDirection?: 'asc' | 'desc' | null;
   onSort?: () => void;
   headerClassName?: string;
   cellClassName?: string;
   renderCell: (row: T) => React.ReactNode;
+}
+
+function getAriaSortValue(col: Pick<DataTableColumn<unknown>, 'sortable' | 'sortDirection'>) {
+  if (!col.sortable) return undefined;
+  if (col.sortDirection === 'asc') return 'ascending' as const;
+  if (col.sortDirection === 'desc') return 'descending' as const;
+  return 'none' as const;
+}
+
+function computeMinTableWidth(
+  visibleColumns: Pick<DataTableColumn<unknown>, 'colWidth'>[],
+  hasLeadCol: boolean,
+  leadColWidth: string
+): number {
+  const leadPx = hasLeadCol ? parseInt(leadColWidth, 10) || 38 : 0;
+  return visibleColumns.reduce((total, col) => {
+    if (col.colWidth && col.colWidth !== 'auto') {
+      const parsed = parseInt(col.colWidth, 10);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return total + parsed;
+      }
+    }
+    return total + 140;
+  }, leadPx);
+}
+
+function getRowSurfaceClass(isSelected: boolean, isOddStrip: boolean): string {
+  if (isSelected) return 'bg-[var(--accent-tint)]';
+  if (isOddStrip) return 'bg-[var(--surface-row-odd)]';
+  return 'bg-transparent group-hover/row:bg-[var(--surface-muted)]/60';
 }
 
 export interface DataTableSecondaryGroup<T> {
@@ -37,6 +68,8 @@ export interface DataTableProps<T> {
   getRowId: (row: T) => string;
   columns: DataTableColumn<T>[];
   fixedLayout?: boolean;
+  compactThreshold?: number;
+  expandTriggerInActions?: boolean;
   secondaryGroup?: DataTableSecondaryGroup<T>;
   primaryEmptyMessage?: string;
   cardHeaderSlot?: React.ReactNode;
@@ -63,6 +96,8 @@ export default function DataTable<T>({
   getRowId,
   columns,
   fixedLayout = false,
+  compactThreshold = 980,
+  expandTriggerInActions = false,
   secondaryGroup,
   primaryEmptyMessage = 'Semua pekerjaan produksi aktif dan penagihan sudah selesai.',
   cardHeaderSlot,
@@ -76,23 +111,52 @@ export default function DataTable<T>({
   renderExpandedRow,
   getRowClassName,
   renderMobileCard,
-  stickyHeader = true,
+  stickyHeader = false,
   emptySlot,
   className,
 }: DataTableProps<T>) {
+  const { isCollapsed } = useSidebar();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isNarrowContainer, setIsNarrowContainer] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const update = (width: number) => {
+      setIsNarrowContainer(width > 0 && width < compactThreshold);
+    };
+
+    update(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        update(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [compactThreshold]);
+
+  // Automatically trim secondary columns whenever sidebar is expanded OR container is narrow
+  const hideSecondaryColumns = !isCollapsed || isNarrowContainer;
+  const visibleColumns = hideSecondaryColumns
+    ? columns.filter((col) => col.priority !== 'secondary')
+    : columns;
+
   const secondaryRows = secondaryGroup ? secondaryGroup.rows : [];
   if (rows.length === 0 && secondaryRows.length === 0 && emptySlot) {
     return (
       <div
+        ref={containerRef}
         className={cn(
           cardHeaderSlot || cardFooterSlot
-            ? 'rounded-2xl border border-[var(--border)] bg-[var(--surface)] card-shadow overflow-hidden'
-            : '',
+            ? 'rounded-[20px] bg-[var(--surface)] p-4 sm:p-6 min-w-0 overflow-hidden'
+            : 'min-w-0',
           className
         )}
       >
         {cardHeaderSlot}
-        <div className={cardHeaderSlot ? 'px-5 sm:px-6 py-6' : undefined}>{emptySlot}</div>
+        <div className={cardHeaderSlot ? 'py-2' : undefined}>{emptySlot}</div>
         {cardFooterSlot}
       </div>
     );
@@ -104,16 +168,21 @@ export default function DataTable<T>({
   ];
   const hasSelection = Boolean(onToggleSelect && selectedIds);
   const hasExpand = Boolean(onToggleExpand && renderExpandedRow);
-  const hasLeadCol = hasSelection || hasExpand;
+  const showLeadExpand = hasExpand && !expandTriggerInActions;
+  const hasLeadCol = hasSelection || showLeadExpand;
+  const leadColWidth = hasSelection && showLeadExpand ? '54px' : '38px';
 
-  const totalColSpan = columns.length + (hasLeadCol ? 1 : 0);
+  const totalColSpan = visibleColumns.length + (hasLeadCol ? 1 : 0);
   const isSplitContainers = Boolean(secondaryGroup?.separateContainer);
+  const fixedTableStyle = fixedLayout
+    ? { minWidth: `${computeMinTableWidth(visibleColumns, hasLeadCol, leadColWidth)}px` }
+    : undefined;
 
   const renderColGroup = () =>
     fixedLayout ? (
       <colgroup>
-        {hasLeadCol && <col style={{ width: '56px' }} />}
-        {columns.map((col) => (
+        {hasLeadCol && <col style={{ width: leadColWidth }} />}
+        {visibleColumns.map((col) => (
           <col
             key={col.key}
             style={
@@ -132,12 +201,13 @@ export default function DataTable<T>({
       hasSelection && targetIds.length > 0 && targetIds.every((id) => selectedIds?.includes(id));
 
     return (
-      <thead className={cn(stickyHeader && 'sticky top-0 z-10')}>
-        <tr className="h-11">
+      <thead className={cn(stickyHeader && 'sticky top-0 z-10 bg-[var(--surface)]')}>
+        <tr>
           {hasLeadCol && (
             <th
               scope="col"
-              className="w-[56px] bg-[#f4f7fb] rounded-l-xl py-2.5 pl-3.5 pr-1 align-middle"
+              className="py-2 pl-3 pr-1 align-middle"
+              style={{ width: leadColWidth }}
             >
               {hasSelection && onToggleSelectAll ? (
                 <div className="flex items-center">
@@ -146,7 +216,7 @@ export default function DataTable<T>({
                     checked={subsetAllSelected}
                     onChange={() => onToggleSelectAll(targetIds)}
                     aria-label={subsetAllSelected ? 'Batalkan pilih semua' : 'Pilih semua'}
-                    className="h-4 w-4 rounded border-[var(--control-border)] accent-[var(--accent)] cursor-pointer"
+                    className="h-4 w-4 rounded border-[var(--control-border)] accent-[var(--accent-ink)]"
                   />
                 </div>
               ) : (
@@ -154,14 +224,8 @@ export default function DataTable<T>({
               )}
             </th>
           )}
-          {columns.map((col) => {
-            const ariaSortValue = col.sortable
-              ? col.sortDirection === 'asc'
-                ? 'ascending'
-                : col.sortDirection === 'desc'
-                  ? 'descending'
-                  : 'none'
-              : undefined;
+          {visibleColumns.map((col) => {
+            const ariaSortValue = getAriaSortValue(col);
 
             return (
               <th
@@ -169,12 +233,11 @@ export default function DataTable<T>({
                 scope="col"
                 aria-sort={ariaSortValue}
                 className={cn(
-                  'bg-[#f4f7fb] py-2.5 px-2.5 text-[12.5px] font-semibold text-[var(--text-muted)] whitespace-nowrap tracking-normal overflow-hidden',
-                  !hasLeadCol && 'first:rounded-l-xl first:pl-4',
-                  'last:rounded-r-xl last:pr-4',
+                  'py-2 pb-3 px-2.5 text-[12.5px] font-medium text-[var(--text-secondary)] whitespace-nowrap overflow-hidden',
+                  !hasLeadCol && 'first:pl-4',
+                  'last:pr-4',
                   col.align === 'right' && 'text-right',
                   col.align === 'center' && 'text-center',
-                  col.stickyRight && 'sticky right-0 z-10 bg-[#f4f7fb]',
                   col.headerClassName
                 )}
               >
@@ -183,19 +246,19 @@ export default function DataTable<T>({
                     type="button"
                     onClick={col.onSort}
                     className={cn(
-                      'group/sort inline-flex items-center gap-1.5 rounded-md px-1 -mx-1 py-0.5 text-[12.5px] font-semibold transition-colors cursor-pointer hover:text-[var(--text)]',
-                      col.sortDirection ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]',
+                      'group/sort inline-flex items-center gap-1 rounded-md px-1 -mx-1 py-0.5 text-[12.5px] font-medium transition-colors hover:text-[var(--text)]',
+                      col.sortDirection ? 'text-[var(--accent-ink)] font-semibold' : 'text-[var(--text-secondary)]',
                       col.align === 'right' && 'ml-auto'
                     )}
                   >
                     <span>{col.header}</span>
                     {col.sortDirection === 'asc' ? (
-                      <ArrowUp className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                      <ArrowUp className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" aria-hidden="true" />
                     ) : col.sortDirection === 'desc' ? (
-                      <ArrowDown className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                      <ArrowDown className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0" aria-hidden="true" />
                     ) : (
                       <ArrowUpDown
-                        className="w-3.5 h-3.5 opacity-60 group-hover/sort:opacity-100 transition-opacity shrink-0"
+                        className="w-3.5 h-3.5 opacity-55 group-hover/sort:opacity-100 transition-opacity shrink-0"
                         aria-hidden="true"
                       />
                     )}
@@ -211,29 +274,32 @@ export default function DataTable<T>({
     );
   };
 
-  const renderDesktopRow = (row: T, isSettledRow = false) => {
+  const renderDesktopRow = (row: T, rowIdx: number, isSettledRow = false) => {
     const id = getRowId(row);
     const isSelected = Boolean(selectedIds?.includes(id));
     const isExpanded = Boolean(expandedIds?.includes(id));
+    const isOddStrip = rowIdx % 2 === 0;
     const customRowCls = isSettledRow
       ? secondaryGroup?.getRowClassName?.(row)
       : getRowClassName?.(row);
+
+    const rowSurfaceCls = getRowSurfaceClass(isSelected, isOddStrip);
 
     return (
       <React.Fragment key={id}>
         <tr
           className={cn(
-            'group/row h-[64px] transition-colors duration-150 ease-out hover:bg-[#f8fafc] focus-within:ring-2 focus-within:ring-inset focus-within:ring-[var(--accent)]',
-            isSelected && 'bg-[var(--accent-tint)]/75 hover:bg-[var(--accent-tint)]',
+            'group/row h-[52px] transition-colors duration-150',
             customRowCls
           )}
         >
           {hasLeadCol && (
             <td
               className={cn(
-                'w-[56px] border-b border-[var(--border)] py-2.5 pl-3.5 pr-1 align-middle',
-                isSelected && 'shadow-[inset_3px_0_0_0_var(--accent)]'
+                'py-2.5 pl-3 pr-1 align-middle rounded-l-[12px] transition-colors duration-150',
+                rowSurfaceCls
               )}
+              style={{ width: leadColWidth }}
             >
               <div className="flex items-center gap-1">
                 {hasSelection && onToggleSelect && (
@@ -242,16 +308,16 @@ export default function DataTable<T>({
                     checked={isSelected}
                     onChange={() => onToggleSelect(id)}
                     aria-label={getSelectLabel ? getSelectLabel(row) : `Pilih baris ${id}`}
-                    className="h-4 w-4 shrink-0 rounded border-[var(--control-border)] accent-[var(--accent)] cursor-pointer"
+                    className="h-4 w-4 shrink-0 rounded border-[var(--control-border)] accent-[var(--accent-ink)]"
                   />
                 )}
-                {hasExpand && onToggleExpand && (
+                {showLeadExpand && onToggleExpand && (
                   <button
                     type="button"
                     onClick={() => onToggleExpand(id)}
                     aria-expanded={isExpanded}
                     aria-label={isExpanded ? 'Tutup rincian baris' : 'Buka rincian baris'}
-                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--border)]/50 hover:text-[var(--text)] cursor-pointer"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-elevated)] text-[var(--text)] hover:brightness-95 transition-[filter]"
                   >
                     {isExpanded ? (
                       <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -264,38 +330,34 @@ export default function DataTable<T>({
             </td>
           )}
 
-          {columns.map((col) => (
-            <td
-              key={col.key}
-              className={cn(
-                'border-b border-[var(--border)] py-2.5 px-2.5 align-middle text-[13px] min-w-0 overflow-hidden text-[var(--text)]',
-                !hasLeadCol && 'first:pl-4',
-                !hasLeadCol && isSelected && 'first:shadow-[inset_3px_0_0_0_var(--accent)]',
-                'last:pr-4',
-                col.align === 'right' && 'text-right tabular-nums',
-                col.align === 'center' && 'text-center',
-                col.stickyRight &&
-                  cn(
-                    'sticky right-0 z-10 transition-colors duration-150 ease-out shadow-[-1px_0_0_0_var(--border)]',
-                    isSelected
-                      ? 'bg-[#eff6ff] group-hover/row:bg-[#e6f0ff]'
-                      : 'bg-[var(--surface)] group-hover/row:bg-[#f8fafc]'
-                  ),
-                col.cellClassName
-              )}
-            >
-              {col.renderCell(row)}
-            </td>
-          ))}
+          {visibleColumns.map((col, colIdx) => {
+            const isFirstCell = !hasLeadCol && colIdx === 0;
+            const isLastCell = colIdx === visibleColumns.length - 1;
+            return (
+              <td
+                key={col.key}
+                className={cn(
+                  'py-2.5 px-2.5 align-middle text-[13px] min-w-0 overflow-hidden text-[var(--text)] transition-colors duration-150',
+                  rowSurfaceCls,
+                  isFirstCell && 'pl-4 rounded-l-[12px]',
+                  isLastCell && 'pr-4 rounded-r-[12px]',
+                  col.align === 'right' && 'text-right tabular-nums',
+                  col.align === 'center' && 'text-center',
+                  col.cellClassName
+                )}
+              >
+                {col.renderCell(row)}
+              </td>
+            );
+          })}
         </tr>
 
         {hasExpand && isExpanded && renderExpandedRow && (
-          <tr className="bg-[#f8fafc]">
-            <td
-              colSpan={totalColSpan}
-              className="border-b border-[var(--border)] px-5 py-3.5 text-[13px] text-[var(--text)]"
-            >
-              {renderExpandedRow(row)}
+          <tr>
+            <td colSpan={totalColSpan} className="pt-1 pb-2 px-0">
+              <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface-elevated)] px-5 py-4 text-[13px] text-[var(--text)]">
+                {renderExpandedRow(row)}
+              </div>
             </td>
           </tr>
         )}
@@ -303,42 +365,48 @@ export default function DataTable<T>({
     );
   };
 
-  const desktopVisibilityClass = renderMobileCard
-    ? fixedLayout
-      ? 'hidden @[1120px]:block'
-      : 'hidden md:block'
-    : 'block';
-  const mobileVisibilityClass = fixedLayout ? 'block @[1120px]:hidden' : 'md:hidden';
+  const renderMobileCardItems = (items: T[]) => {
+    if (!renderMobileCard) return null;
+    return items.map((row) => {
+      const id = getRowId(row);
+      const isSelected = Boolean(selectedIds?.includes(id));
+      const isExpanded = Boolean(expandedIds?.includes(id));
+      return (
+        <React.Fragment key={id}>
+          {renderMobileCard(row, { isSelected, isExpanded })}
+        </React.Fragment>
+      );
+    });
+  };
+
+  const desktopVisibilityClass = renderMobileCard ? 'hidden md:block' : 'block';
+  const mobileVisibilityClass = 'md:hidden';
 
   if (isSplitContainers) {
     const primaryIds = rows.map(getRowId);
     const secondaryIds = secondaryRows.map(getRowId);
 
     return (
-      <div className={cn('@container min-w-0 space-y-6', className)}>
+      <div ref={containerRef} className={cn('min-w-0 space-y-5', className)}>
         {/* CONTAINER 1: Pesanan Belum Selesai / Perlu Tindakan */}
         <section
           aria-label={primaryGroupLabel || 'Pesanan Belum Selesai'}
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] card-shadow overflow-hidden"
+          className="rounded-[20px] bg-[var(--surface)] p-4 sm:p-6 min-w-0 overflow-hidden"
         >
           {cardHeaderSlot}
 
           {primaryGroupLabel && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-5 sm:px-6 pt-4 pb-2.5 bg-[var(--surface)]">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="inline-flex h-2.5 w-2.5 rounded-full bg-[var(--accent)] ring-4 ring-[var(--accent)]/15"
-                  aria-hidden="true"
-                />
-                <h2 className="text-[14px] font-bold text-[var(--text)] tracking-tight">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-[var(--text)]">
                   {primaryGroupLabel}
                 </h2>
-                <span className="inline-flex items-center justify-center rounded-full bg-[var(--accent-tint)] border border-[var(--status-blue-border)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--accent-ink)] tabular-nums">
-                  {rows.length} pesanan
+                <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-[var(--accent)] px-2 text-[11px] font-bold tabular-nums text-[var(--accent-fg)]">
+                  {rows.length}
                 </span>
               </div>
               {primaryGroupSubtitle && (
-                <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                <span className="text-[12px] text-[var(--text-muted)]">
                   {primaryGroupSubtitle}
                 </span>
               )}
@@ -347,26 +415,11 @@ export default function DataTable<T>({
 
           {/* Mobile cards for Container 1 */}
           {renderMobileCard && (
-            <div
-              className={cn(
-                mobileVisibilityClass,
-                'px-5 sm:px-6 pb-4 space-y-2.5',
-                primaryGroupLabel ? 'pt-1' : 'pt-4'
-              )}
-            >
+            <div className={cn(mobileVisibilityClass, 'space-y-2.5')}>
               {rows.length > 0 ? (
-                rows.map((row) => {
-                  const id = getRowId(row);
-                  const isSelected = Boolean(selectedIds?.includes(id));
-                  const isExpanded = Boolean(expandedIds?.includes(id));
-                  return (
-                    <React.Fragment key={id}>
-                      {renderMobileCard(row, { isSelected, isExpanded })}
-                    </React.Fragment>
-                  );
-                })
+                renderMobileCardItems(rows)
               ) : (
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-4 text-center text-[13px] font-medium text-[var(--text-muted)]">
+                <div className="rounded-[14px] bg-[var(--surface-elevated)] px-4 py-5 text-center text-[13px] text-[var(--text-muted)]">
                   {primaryEmptyMessage}
                 </div>
               )}
@@ -374,39 +427,30 @@ export default function DataTable<T>({
           )}
 
           {/* Desktop table for Container 1 */}
-          <div
-            className={cn(
-              desktopVisibilityClass,
-              'min-w-0 px-5 sm:px-6 pb-4',
-              primaryGroupLabel ? 'pt-0.5' : 'pt-4'
-            )}
-          >
+          <div className={cn(desktopVisibilityClass, 'min-w-0')}>
             <div
-              className={cn(fixedLayout ? 'min-w-0 overflow-x-clip' : 'overflow-x-auto')}
-              tabIndex={0}
+              className="min-w-0 overflow-x-auto"
               role="region"
               aria-label={primaryGroupLabel || caption}
             >
               <table
+                style={fixedTableStyle}
                 className={cn(
-                  'w-full text-left border-separate border-spacing-0',
+                  'w-full text-left border-separate border-spacing-x-0 border-spacing-y-1',
                   fixedLayout && 'table-fixed'
                 )}
               >
                 <caption className="visually-hidden">{primaryGroupLabel || caption}</caption>
                 {renderColGroup()}
                 {renderTableHead(primaryIds)}
-                <tbody
-                  aria-label="Pesanan belum selesai"
-                  className="[&>tr:last-child>td]:border-b-0"
-                >
+                <tbody aria-label="Pesanan belum selesai">
                   {rows.length > 0 ? (
-                    rows.map((row) => renderDesktopRow(row, false))
+                    rows.map((row, idx) => renderDesktopRow(row, idx, false))
                   ) : (
-                    <tr className="h-14">
+                    <tr>
                       <td
                         colSpan={totalColSpan}
-                        className="px-4 py-3 text-center text-[13px] font-medium text-[var(--text-muted)]"
+                        className="rounded-[12px] bg-[var(--surface-elevated)] px-4 py-5 text-center text-[13px] text-[var(--text-muted)]"
                       >
                         {primaryEmptyMessage}
                       </td>
@@ -416,35 +460,24 @@ export default function DataTable<T>({
               </table>
             </div>
           </div>
-
-          {(!secondaryGroup || secondaryGroup.count === 0) && cardFooterSlot}
         </section>
 
         {/* CONTAINER 2: Pesanan Sudah Selesai */}
         {secondaryGroup && secondaryGroup.count > 0 && (
           <section
             aria-label={secondaryGroup.label}
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] card-shadow overflow-hidden"
+            className="rounded-[20px] bg-[var(--surface)] p-4 sm:p-6 min-w-0 overflow-hidden"
           >
-            <div
-              className={cn(
-                'flex flex-wrap items-center justify-between gap-2 px-5 sm:px-6 bg-[var(--surface)]',
-                secondaryGroup.isOpen ? 'pt-4 pb-2.5' : 'py-3.5'
-              )}
-            >
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="inline-flex h-2.5 w-2.5 rounded-full bg-[var(--status-green-ink)] ring-4 ring-[var(--status-green-bg)]"
-                  aria-hidden="true"
-                />
-                <h2 className="text-[14px] font-bold text-[var(--text)] tracking-tight">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-[var(--text)]">
                   {secondaryGroup.label}
                 </h2>
-                <span className="inline-flex items-center justify-center rounded-full bg-[var(--status-green-bg)] border border-[var(--status-green-border)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--status-green-ink)] tabular-nums">
-                  {secondaryGroup.count} selesai
+                <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-[var(--badge-purple-bg)] px-2 text-[11px] font-bold tabular-nums text-[var(--badge-purple-fg)]">
+                  {secondaryGroup.count}
                 </span>
                 {secondaryGroup.subtitle && (
-                  <span className="hidden sm:inline text-[12px] font-medium text-[var(--text-muted)]">
+                  <span className="hidden sm:inline text-[12px] text-[var(--text-muted)]">
                     · {secondaryGroup.subtitle}
                   </span>
                 )}
@@ -454,7 +487,7 @@ export default function DataTable<T>({
                 type="button"
                 aria-expanded={secondaryGroup.isOpen}
                 onClick={secondaryGroup.onToggle}
-                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[12px] font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] control-shadow transition-all cursor-pointer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--surface-muted)] px-3.5 text-[12px] font-medium text-[var(--text)] hover:brightness-95 transition-[filter]"
               >
                 {secondaryGroup.isOpen ? (
                   <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
@@ -466,101 +499,73 @@ export default function DataTable<T>({
             </div>
 
             {secondaryGroup.isOpen && (
-              <>
+              <div className="mt-3">
                 {renderMobileCard && (
-                  <div className={cn(mobileVisibilityClass, 'px-5 sm:px-6 pt-1 pb-4 space-y-2.5')}>
-                    {secondaryRows.map((row) => {
-                      const id = getRowId(row);
-                      const isSelected = Boolean(selectedIds?.includes(id));
-                      const isExpanded = Boolean(expandedIds?.includes(id));
-                      return (
-                        <React.Fragment key={id}>
-                          {renderMobileCard(row, { isSelected, isExpanded })}
-                        </React.Fragment>
-                      );
-                    })}
+                  <div className={cn(mobileVisibilityClass, 'space-y-2.5')}>
+                    {renderMobileCardItems(secondaryRows)}
                   </div>
                 )}
 
-                <div className={cn(desktopVisibilityClass, 'min-w-0 px-5 sm:px-6 pt-0.5 pb-4')}>
+                <div className={cn(desktopVisibilityClass, 'min-w-0')}>
                   <div
-                    className={cn(fixedLayout ? 'min-w-0 overflow-x-clip' : 'overflow-x-auto')}
-                    tabIndex={0}
+                    className="min-w-0 overflow-x-auto"
                     role="region"
                     aria-label={secondaryGroup.label}
                   >
                     <table
+                      style={fixedTableStyle}
                       className={cn(
-                        'w-full text-left border-separate border-spacing-0',
+                        'w-full text-left border-separate border-spacing-x-0 border-spacing-y-1',
                         fixedLayout && 'table-fixed'
                       )}
                     >
                       <caption className="visually-hidden">{secondaryGroup.label}</caption>
                       {renderColGroup()}
                       {renderTableHead(secondaryIds)}
-                      <tbody
-                        aria-label={secondaryGroup.label}
-                        className="[&>tr:last-child>td]:border-b-0"
-                      >
-                        {secondaryRows.map((row) => renderDesktopRow(row, true))}
+                      <tbody aria-label={secondaryGroup.label}>
+                        {secondaryRows.map((row, idx) => renderDesktopRow(row, idx, true))}
                       </tbody>
                     </table>
                   </div>
                 </div>
-              </>
+              </div>
             )}
-
-            {cardFooterSlot}
           </section>
         )}
+
+        {cardFooterSlot}
       </div>
     );
   }
 
   return (
     <div
+      ref={containerRef}
       className={cn(
-        '@container min-w-0',
-        cardHeaderSlot || cardFooterSlot
-          ? 'rounded-2xl border border-[var(--border)] bg-[var(--surface)] card-shadow overflow-hidden'
-          : 'space-y-2',
+        'min-w-0 rounded-[20px] bg-[var(--surface)] p-4 sm:p-6 overflow-hidden',
         className
       )}
     >
       {cardHeaderSlot}
 
-      {/* Card list when container < 1120px (fixedLayout) or < 768px (default) */}
+      {/* Mobile card list (< 768px) */}
       {renderMobileCard && (
-        <div
-          className={cn(
-            mobileVisibilityClass,
-            cardHeaderSlot ? 'px-5 sm:px-6 py-4 space-y-2.5' : 'space-y-2.5'
-          )}
-        >
+        <div className={cn(mobileVisibilityClass, 'space-y-2.5')}>
           {rows.length > 0 ? (
-            rows.map((row) => {
-              const id = getRowId(row);
-              const isSelected = Boolean(selectedIds?.includes(id));
-              const isExpanded = Boolean(expandedIds?.includes(id));
-              return (
-                <React.Fragment key={id}>
-                  {renderMobileCard(row, { isSelected, isExpanded })}
-                </React.Fragment>
-              );
-            })
+            renderMobileCardItems(rows)
           ) : secondaryGroup && secondaryRows.length > 0 ? (
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-3 text-center text-[12px] text-[var(--text-muted)]">
+            <div className="rounded-[12px] bg-[var(--surface-elevated)] px-3 py-3 text-center text-[12px] text-[var(--text-muted)]">
               {primaryEmptyMessage}
             </div>
           ) : null}
 
           {secondaryGroup && secondaryGroup.count > 0 && (
-            <div className="pt-1 space-y-2">
+            <div className="pt-2 space-y-2">
               <button
                 type="button"
                 aria-expanded={secondaryGroup.isOpen}
                 onClick={secondaryGroup.onToggle}
-                className="w-full min-h-[40px] flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-left text-[12px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
+                className="w-full min-h-[40px] flex items-center justify-between rounded-[12px] bg-[var(--surface-muted)] px-3.5 py-2 text-left text-[12px] font-semibold text-[var(--text)]"
               >
                 <span className="inline-flex items-center gap-1.5">
                   {secondaryGroup.isOpen ? (
@@ -572,46 +577,28 @@ export default function DataTable<T>({
                     {secondaryGroup.label} ({secondaryGroup.count})
                   </span>
                 </span>
-                <span className="font-normal">
+                <span className="font-normal text-[var(--text-muted)]">
                   {secondaryGroup.isOpen ? 'Sembunyikan' : 'Tampilkan'}
                 </span>
               </button>
 
-              {secondaryGroup.isOpen &&
-                secondaryRows.map((row) => {
-                  const id = getRowId(row);
-                  const isSelected = Boolean(selectedIds?.includes(id));
-                  const isExpanded = Boolean(expandedIds?.includes(id));
-                  return (
-                    <React.Fragment key={id}>
-                      {renderMobileCard(row, { isSelected, isExpanded })}
-                    </React.Fragment>
-                  );
-                })}
+              {secondaryGroup.isOpen && renderMobileCardItems(secondaryRows)}
             </div>
           )}
         </div>
       )}
 
       {/* Desktop semantic table */}
-      <div
-        className={cn(
-          desktopVisibilityClass,
-          'min-w-0 px-5 sm:px-6 py-4',
-          !cardHeaderSlot &&
-            !cardFooterSlot &&
-            'rounded-2xl border border-[var(--border)] bg-[var(--surface)] card-shadow overflow-hidden'
-        )}
-      >
+      <div className={cn(desktopVisibilityClass, 'min-w-0')}>
         <div
-          className={cn(fixedLayout ? 'min-w-0 overflow-x-clip' : 'overflow-x-auto')}
-          tabIndex={0}
+          className="min-w-0 overflow-x-auto"
           role="region"
           aria-label={caption}
         >
           <table
+            style={fixedTableStyle}
             className={cn(
-              'w-full text-left border-separate border-spacing-0',
+              'w-full text-left border-separate border-spacing-x-0 border-spacing-y-1',
               fixedLayout && 'table-fixed'
             )}
           >
@@ -619,15 +606,14 @@ export default function DataTable<T>({
             {renderColGroup()}
             {renderTableHead()}
 
-            {/* Primary tbody: Perlu tindakan */}
-            <tbody aria-label="Perlu tindakan" className="[&>tr:last-child>td]:border-b-0">
+            <tbody aria-label="Perlu tindakan">
               {rows.length > 0 ? (
-                rows.map((row) => renderDesktopRow(row, false))
+                rows.map((row, idx) => renderDesktopRow(row, idx, false))
               ) : secondaryGroup && secondaryRows.length > 0 ? (
-                <tr className="h-12">
+                <tr>
                   <td
                     colSpan={totalColSpan}
-                    className="px-4 py-2.5 text-center text-[12px] text-[var(--text-muted)]"
+                    className="rounded-[12px] bg-[var(--surface-elevated)] px-4 py-3 text-center text-[12px] text-[var(--text-muted)]"
                   >
                     {primaryEmptyMessage}
                   </td>
@@ -635,19 +621,15 @@ export default function DataTable<T>({
               ) : null}
             </tbody>
 
-            {/* Secondary tbody fallback */}
             {secondaryGroup && secondaryGroup.count > 0 && (
-              <tbody
-                aria-label={secondaryGroup.label}
-                className="[&>tr:last-child>td]:border-b-0"
-              >
+              <tbody aria-label={secondaryGroup.label}>
                 <tr>
                   <td colSpan={totalColSpan} className="pt-3 pb-1 px-0">
                     <button
                       type="button"
                       aria-expanded={secondaryGroup.isOpen}
                       onClick={secondaryGroup.onToggle}
-                      className="w-full h-10 px-3.5 flex items-center justify-between rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] text-left text-[12px] font-semibold text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--border)]/35 transition-colors cursor-pointer"
+                      className="w-full h-10 px-4 flex items-center justify-between rounded-[12px] bg-[var(--surface-muted)] text-left text-[12.5px] font-semibold text-[var(--text)]"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         {secondaryGroup.isOpen ? (
@@ -659,14 +641,14 @@ export default function DataTable<T>({
                           {secondaryGroup.label} ({secondaryGroup.count})
                         </span>
                       </span>
-                      <span className="font-normal text-[12px]">
+                      <span className="font-normal text-[12px] text-[var(--text-muted)]">
                         {secondaryGroup.isOpen ? 'Sembunyikan' : 'Tampilkan'}
                       </span>
                     </button>
                   </td>
                 </tr>
                 {secondaryGroup.isOpen &&
-                  secondaryRows.map((row) => renderDesktopRow(row, true))}
+                  secondaryRows.map((row, idx) => renderDesktopRow(row, idx, true))}
               </tbody>
             )}
           </table>

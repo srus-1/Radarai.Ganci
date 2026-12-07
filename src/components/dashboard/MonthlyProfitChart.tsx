@@ -214,9 +214,9 @@ export default function MonthlyProfitChart({
     return (
       <section
         aria-labelledby={headingId}
-        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 text-center"
+        className="rounded-[20px] bg-[var(--surface)] p-6 text-center mb-5"
       >
-        <h2 id={headingId} className="text-[14px] font-semibold text-[var(--text)]">
+        <h2 id={headingId} className="text-[15px] font-semibold text-[var(--text)]">
           {title}
         </h2>
         <p className="mt-1 text-[13px] text-[var(--text-muted)]">
@@ -234,11 +234,11 @@ export default function MonthlyProfitChart({
 
   const isCompactMobileFit = points.length <= 7;
   const chartWidth = points.length <= 4 ? 480 : 720;
-  const chartHeight = 200;
-  const padLeft = 58;
+  const chartHeight = 220;
+  const padLeft = 60;
   const padRight = 16;
-  const padTop = 14;
-  const padBottom = 30;
+  const padTop = 16;
+  const padBottom = 32;
   const usableW = chartWidth - padLeft - padRight;
   const usableH = chartHeight - padTop - padBottom;
 
@@ -264,48 +264,50 @@ export default function MonthlyProfitChart({
   return (
     <section
       aria-labelledby={headingId}
-      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 mb-4"
+      className="rounded-[20px] bg-[var(--surface)] p-5 sm:p-6 mb-5"
     >
       {/* Compact Header + Inline Legend + Accessible Table Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--border)]">
         <div className="min-w-0">
-          <h2 id={headingId} className="text-[14px] font-semibold text-[var(--text)]">
+          <h2 id={headingId} className="text-[16px] font-semibold text-[var(--text)]">
             {title}
           </h2>
           {activePoint ? (
             <p
               aria-live="polite"
-              className="mt-0.5 text-[12px] text-[var(--text)] tabular-nums"
+              className="mt-1 text-[12.5px] text-[var(--text)] font-mono-num"
             >
-              <span className="font-semibold">{activePoint.label}</span>: Omzet{' '}
-              <span className="font-medium">{formatRp(activePoint.omzet)}</span> · HPP{' '}
-              <span className="text-[var(--text-muted)]">{formatRp(activePoint.hpp)}</span> · Laba{' '}
-              <span className="font-medium text-[var(--status-green-ink)]">
+              <span className="font-sans font-semibold">{activePoint.label}</span>: Omzet{' '}
+              <span className="font-bold">{formatRp(activePoint.omzet)}</span> · HPP{' '}
+              <span className="font-semibold text-[var(--text-muted)]">{formatRp(activePoint.hpp)}</span> · Laba{' '}
+              <span className="font-extrabold text-[var(--status-green-ink)]">
                 {formatRp(activePoint.profit)}
               </span>{' '}
-              ({formatPercent(activePoint.marginPct)} · {formatUnitQty(activePoint.pcs, 'pcs')})
+              (<strong className="font-bold">{formatPercent(activePoint.marginPct)}</strong> ·{' '}
+              <strong className="font-bold">{formatUnitQty(activePoint.pcs, 'pcs')}</strong>)
             </p>
           ) : (
-            <p className="mt-0.5 text-[12px] text-[var(--text-muted)] tabular-nums">
-              {points.length} titik data · Total omzet {formatRp(summary.totalOmzet)} · Laba{' '}
-              {formatRp(summary.totalProfit)}
+            <p className="mt-1 text-[12.5px] text-[var(--text-muted)] font-mono-num">
+              <strong className="font-bold text-[var(--text)]">{points.length}</strong> titik data · Total omzet{' '}
+              <strong className="font-bold text-[var(--text)]">{formatRp(summary.totalOmzet)}</strong> · Laba{' '}
+              <strong className="font-extrabold text-[var(--status-green-ink)]">{formatRp(summary.totalProfit)}</strong>
             </p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Compact Inline Legend */}
+          {/* Compact Inline Legend matching Soft-Mint Referensi palette */}
           <div className="flex items-center gap-3 text-[12px] text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <span
-                className="h-2.5 w-2.5 rounded-xs bg-[var(--accent)]"
+                className="h-2.5 w-2.5 rounded-full bg-[var(--chart-omzet)]"
                 aria-hidden="true"
               />
               <span>Omzet</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
-                className="h-2.5 w-2.5 rounded-xs bg-[var(--status-green-ink)]"
+                className="h-2.5 w-2.5 rounded-full bg-[var(--chart-profit)]"
                 aria-hidden="true"
               />
               <span>Laba</span>
@@ -316,7 +318,7 @@ export default function MonthlyProfitChart({
             type="button"
             aria-pressed={showTable}
             onClick={() => setShowTable((prev) => !prev)}
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-[var(--control-border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--surface-muted)] px-3.5 text-[12px] font-medium text-[var(--text)] hover:brightness-95 transition-[filter]"
           >
             {showTable ? (
               <>
@@ -335,48 +337,53 @@ export default function MonthlyProfitChart({
 
       {/* Accessible Semantic Data Table View */}
       {showTable ? (
-        <div className="mt-3 overflow-x-auto rounded-md border border-[var(--border)]">
-          <table className="w-full text-left border-collapse">
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left border-separate border-spacing-y-1">
             <caption className="visually-hidden">{title}</caption>
-            <thead className="bg-[var(--surface-muted)] border-b border-[var(--border)]">
+            <thead>
               <tr>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)]">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)]">
                   Periode
                 </th>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)] text-right">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)] text-right">
                   Volume
                 </th>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)] text-right">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)] text-right">
                   Omzet
                 </th>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)] text-right">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)] text-right">
                   HPP
                 </th>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)] text-right">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)] text-right">
                   Laba
                 </th>
-                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-muted)] text-right">
+                <th scope="col" className="py-2 px-3 text-[12px] font-medium text-[var(--text-secondary)] text-right">
                   Margin
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)] text-[13px]">
-              {points.map((pt) => (
-                <tr key={pt.key} className="hover:bg-[var(--surface-muted)]/50">
-                  <td className="py-2 px-3 font-medium text-[var(--text)]">{pt.label}</td>
-                  <td className="py-2 px-3 text-right tabular-nums text-[var(--text)]">
+            <tbody className="text-[13px]">
+              {points.map((pt, rowIdx) => (
+                <tr
+                  key={pt.key}
+                  className={rowIdx % 2 === 0 ? 'bg-[var(--surface-row-odd)]' : 'bg-transparent'}
+                >
+                  <td className="py-2.5 px-3 font-medium text-[var(--text)] rounded-l-[10px]">
+                    {pt.label}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[var(--text)]">
                     {formatUnitQty(pt.pcs, 'pcs')}
                   </td>
-                  <td className="py-2 px-3 text-right tabular-nums font-medium text-[var(--text)]">
+                  <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[var(--text)]">
                     {formatRp(pt.omzet)}
                   </td>
-                  <td className="py-2 px-3 text-right tabular-nums text-[var(--text-muted)]">
+                  <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-[var(--text-muted)]">
                     {formatRp(pt.hpp)}
                   </td>
-                  <td className="py-2 px-3 text-right tabular-nums font-medium text-[var(--text)]">
+                  <td className="py-2.5 px-3 text-right font-mono-num font-extrabold text-[var(--status-green-ink)]">
                     {formatRp(pt.profit)}
                   </td>
-                  <td className="py-2 px-3 text-right tabular-nums text-[var(--text-muted)]">
+                  <td className="py-2.5 px-3 text-right font-mono-num font-bold text-[var(--text)] rounded-r-[10px]">
                     {formatPercent(pt.marginPct)}
                   </td>
                 </tr>
@@ -385,15 +392,15 @@ export default function MonthlyProfitChart({
           </table>
         </div>
       ) : (
-        <div className={isCompactMobileFit ? 'mt-3 w-full' : 'mt-3 w-full overflow-x-auto'}>
+        <div className={isCompactMobileFit ? 'mt-4 w-full' : 'mt-4 w-full overflow-x-auto'}>
           <svg
             role="img"
             aria-label={`${title}. Total omzet ${formatRp(summary.totalOmzet)}, laba ${formatRp(summary.totalProfit)}.`}
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             className={
               isCompactMobileFit
-                ? 'w-full h-[210px] select-none overflow-visible'
-                : 'w-full h-[210px] min-w-[640px] select-none overflow-visible'
+                ? 'w-full h-[230px] select-none overflow-visible'
+                : 'w-full h-[230px] min-w-[640px] select-none overflow-visible'
             }
           >
             {/* Horizontal grid lines & auto-scaled Y ticks */}
@@ -407,7 +414,7 @@ export default function MonthlyProfitChart({
                     y1={y}
                     x2={chartWidth - padRight}
                     y2={y}
-                    stroke="#e3e2de"
+                    stroke="var(--chart-grid)"
                     strokeDasharray={frac === 0 ? undefined : '3 3'}
                     strokeWidth="1"
                   />
@@ -415,9 +422,10 @@ export default function MonthlyProfitChart({
                     x={padLeft - 8}
                     y={y + 4}
                     textAnchor="end"
-                    fill="#57554f"
-                    fontSize="12"
-                    className="tabular-nums"
+                    fill="var(--chart-axis)"
+                    fontSize="11.5"
+                    fontWeight="600"
+                    className="font-mono-num"
                   >
                     {formatAxisTick(val)}
                   </text>
@@ -459,11 +467,8 @@ export default function MonthlyProfitChart({
                     y={padTop}
                     width={Math.max(24, groupW - 4)}
                     height={usableH}
-                    fill={isActive ? '#f1f0ed' : 'transparent'}
-                    rx="4"
-                    stroke={isActive ? '#5645d4' : 'none'}
-                    strokeWidth={isActive ? '1.5' : '0'}
-                    strokeOpacity="0.65"
+                    fill={isActive ? 'var(--surface-row-odd)' : 'transparent'}
+                    rx="6"
                   />
 
                   <rect
@@ -471,9 +476,9 @@ export default function MonthlyProfitChart({
                     y={omzetY}
                     width={barW}
                     height={omzetH}
-                    fill="#5645d4"
-                    rx="3"
-                    opacity={isActive ? 1 : 0.9}
+                    fill="var(--chart-omzet)"
+                    rx="4"
+                    opacity={isActive ? 1 : 0.92}
                   />
 
                   <rect
@@ -481,19 +486,19 @@ export default function MonthlyProfitChart({
                     y={profitY}
                     width={barW}
                     height={profitH}
-                    fill="#15803d"
-                    rx="3"
-                    opacity={isActive ? 1 : 0.9}
+                    fill="var(--chart-profit)"
+                    rx="4"
+                    opacity={isActive ? 1 : 0.95}
                   />
 
                   <text
                     x={cx}
                     y={chartHeight - 8}
                     textAnchor="middle"
-                    fill={isActive ? '#18181b' : '#57554f'}
-                    fontWeight={isActive ? '600' : '400'}
-                    fontSize="12"
-                    className="tabular-nums"
+                    fill={isActive ? 'var(--text)' : 'var(--chart-axis)'}
+                    fontWeight={isActive ? '700' : '500'}
+                    fontSize="11.5"
+                    className="font-mono-num"
                   >
                     {pt.shortLabel}
                   </text>

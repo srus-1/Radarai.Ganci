@@ -68,7 +68,7 @@ function LightboxContent({ file, onClose }: LightboxContentProps) {
         {/* Top bar */}
         <div className="flex items-center justify-between gap-3 border-b border-white/15 bg-[#18181b] px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex h-6 items-center rounded-full bg-[var(--accent)] px-2.5 text-[12px] font-medium text-white shrink-0">
+            <span className="inline-flex h-6 items-center rounded-full bg-[var(--accent)] px-2.5 text-[12px] font-semibold text-[var(--accent-fg)] shrink-0">
               {file.fileType}
             </span>
             <div className="min-w-0">
@@ -103,7 +103,7 @@ function LightboxContent({ file, onClose }: LightboxContentProps) {
               download={file.fileName}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3 text-[13px] font-medium text-white transition-colors"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-[13px] font-semibold text-[var(--accent-fg)] transition-colors"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">Unduh berkas</span>
@@ -153,7 +153,7 @@ function LightboxContent({ file, onClose }: LightboxContentProps) {
                 download={file.fileName}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[36px] items-center gap-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 text-[13px] font-medium text-white"
+                className="inline-flex min-h-[36px] items-center gap-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 text-[13px] font-semibold text-[var(--accent-fg)]"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 Unduh berkas

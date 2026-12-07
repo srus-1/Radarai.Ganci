@@ -103,7 +103,7 @@ export default function ConfirmDialog({
           dialogRef.current.returnValue = '';
         }
       }}
-      className="m-auto w-[calc(100vw-2rem)] max-w-md rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--text)] popover-shadow backdrop:bg-[#18181b]/45"
+      className="m-auto w-[calc(100vw-2rem)] max-w-md rounded-[20px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-0 text-[var(--text)] popover-shadow backdrop:bg-[#111111]/45"
     >
       <div className="p-5">
         <div className="flex items-start justify-between gap-3">
@@ -146,7 +146,7 @@ export default function ConfirmDialog({
             onClick={onCancel}
             disabled={isPending}
             autoFocus
-            className="min-h-[36px] rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-50 cursor-pointer"
+            className="min-h-[38px] rounded-full bg-[var(--surface-muted)] px-4 text-[13px] font-medium text-[var(--text)] hover:brightness-95 disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -155,10 +155,10 @@ export default function ConfirmDialog({
             onClick={() => void onConfirm()}
             disabled={isPending}
             className={cn(
-              'min-h-[36px] rounded-lg px-3.5 text-[13px] font-medium text-white transition-colors disabled:opacity-50 cursor-pointer',
+              'min-h-[38px] rounded-full px-4 text-[13px] font-semibold transition-colors disabled:opacity-50',
               tone === 'danger'
-                ? 'bg-[var(--status-red-ink)] hover:opacity-90'
-                : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
+                ? 'bg-[var(--danger-circle-bg)] text-[#ffffff] hover:brightness-95'
+                : 'bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]'
             )}
           >
             {isPending ? 'Memproses...' : confirmLabel}

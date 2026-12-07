@@ -1,14 +1,21 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Filter,
   Plus,
   Trash2,
@@ -17,16 +24,26 @@ import {
 import { useOrders } from '@/context/OrderContext';
 import { Order, PaymentStatus, ProcessStatus } from '@/types/order';
 import PageHeader from '@/components/shared/PageHeader';
+import PeriodPicker from '@/components/shared/PeriodPicker';
 import Toolbar, { ToolbarTab } from '@/components/shared/Toolbar';
+import TablePagination from '@/components/shared/TablePagination';
 import ExportMenuButton from '@/components/shared/ExportMenuButton';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 import OrdersDataView, { OrderSortField } from '@/components/order/OrdersDataView';
-import { EmptyState, ErrorState, SkeletonTable } from '@/components/shared/StateViews';
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonTable,
+} from '@/components/shared/StateViews';
 import { useToast } from '@/components/shared/ToastProvider';
 import {
   ORDER_DATE_PRESET_LABELS,
   OrderDatePreset,
+  extractOrderYearMonth,
+  getCurrentYearMonth,
+  isOrderCarryOverForMonth,
   matchesOrderDatePreset,
+  matchesOrderPeriodWithCarryOver,
   sortOrders,
 } from '@/lib/orderFilters';
 import {
@@ -38,15 +55,21 @@ import {
 import {
   cn,
   formatDateShort,
+  formatMonthLabel,
 } from '@/lib/utils';
 import {
   downloadCSVFile,
+  downloadExcelFile,
   exportOrdersToCSV,
   exportOrdersToExcel,
   exportOrdersToPDF,
 } from '@/lib/csvExport';
 
 type StageTab = 'ALL' | 'ANTREAN' | 'IN_PROGRESS' | 'SELESAI';
+
+const subscribeNoop = () => () => {};
+const getClientMonth = () => getCurrentYearMonth(new Date());
+const getServerMonth = () => '';
 
 function SearchParamsPaymentSync({
   onDetectUnpaidFilter,
@@ -75,6 +98,7 @@ function OrdersPageContent() {
     setSearchQuery,
     dateFilter,
     setDateFilter,
+    availableMonths = [],
     openCreateModal,
     openEditModal,
     setActiveDrawerOrder,
@@ -89,6 +113,14 @@ function OrdersPageContent() {
     clearSelectedOrders,
   } = useOrders();
   const { showToast } = useToast();
+
+  const currentCalendarMonth = useSyncExternalStore(
+    subscribeNoop,
+    getClientMonth,
+    getServerMonth
+  );
+  const [selectedOrderPeriod, setSelectedOrderPeriod] = useState<string>('');
+  const effectivePeriod = selectedOrderPeriod || currentCalendarMonth || 'ALL';
 
   const [stageTab, setStageTab] = useState<StageTab>('ALL');
   const [onlyUnpaid, setOnlyUnpaid] = useState<boolean>(false);
@@ -118,7 +150,6 @@ function OrdersPageContent() {
   const filterPopoverId = useId();
   const fromDateId = useId();
   const toDateId = useId();
-  const pageSizeSelectId = useId();
 
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
@@ -196,11 +227,47 @@ function OrdersPageContent() {
     setStageTab('ALL');
   }, []);
 
+  const displayMonths = useMemo(() => {
+    const set = new Set<string>();
+    if (currentCalendarMonth) set.add(currentCalendarMonth);
+    availableMonths.forEach((m) => {
+      if (m && m !== 'ALL') set.add(m);
+    });
+    orders.forEach((o) => {
+      const m = extractOrderYearMonth(o);
+      if (m) set.add(m);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, currentCalendarMonth, orders]);
+
   // Clean up any stale selected IDs when orders list changes
   const activeSelectedIds = useMemo(() => {
     const idSet = new Set(orders.map((o) => o.id));
     return selectedOrderIds.filter((id) => idSet.has(id));
   }, [orders, selectedOrderIds]);
+
+  const effectiveFrom = orderDateFrom || dateFilter;
+  const effectiveTo = orderDateTo || dateFilter;
+  const hasExplicitDateOverride = Boolean(orderDatePreset || effectiveFrom || effectiveTo);
+
+  // Monthly scoped orders (current month default + unresolved carry-over from earlier months)
+  const periodScopedOrders = useMemo(() => {
+    if (hasExplicitDateOverride || effectivePeriod === 'ALL') return orders;
+    return orders.filter((o) =>
+      matchesOrderPeriodWithCarryOver(o, effectivePeriod, currentCalendarMonth)
+    );
+  }, [orders, effectivePeriod, currentCalendarMonth, hasExplicitDateOverride]);
+
+  const carryOverOrderIds = useMemo(() => {
+    const set = new Set<string>();
+    if (hasExplicitDateOverride || effectivePeriod === 'ALL') return set;
+    for (const o of periodScopedOrders) {
+      if (isOrderCarryOverForMonth(o, effectivePeriod, currentCalendarMonth)) {
+        set.add(o.id);
+      }
+    }
+    return set;
+  }, [periodScopedOrders, effectivePeriod, currentCalendarMonth, hasExplicitDateOverride]);
 
   const tabCounts = useMemo(() => {
     let antrean = 0;
@@ -209,7 +276,7 @@ function OrdersPageContent() {
     let unpaid = 0;
     let actionable = 0;
 
-    for (const o of orders) {
+    for (const o of periodScopedOrders) {
       if (o.processStatus === 'ANTREAN') {
         antrean += 1;
       } else if (o.processStatus === 'SELESAI') {
@@ -222,25 +289,22 @@ function OrdersPageContent() {
     }
 
     return { antrean, inProgress, selesai, unpaid, actionable };
-  }, [orders]);
+  }, [periodScopedOrders]);
 
   const tabs: ToolbarTab[] = useMemo(
     () => [
-      { id: 'ALL', label: 'Semua', count: orders.length },
-      { id: 'ANTREAN', label: 'Antre', count: tabCounts.antrean },
-      { id: 'IN_PROGRESS', label: 'Diproses', count: tabCounts.inProgress },
-      { id: 'SELESAI', label: 'Selesai', count: tabCounts.selesai },
+      { id: 'ALL', label: 'Semua', count: periodScopedOrders.length, tone: 'mint' },
+      { id: 'ANTREAN', label: 'Antre', count: tabCounts.antrean, tone: 'lavender' },
+      { id: 'IN_PROGRESS', label: 'Diproses', count: tabCounts.inProgress, tone: 'cyan' },
+      { id: 'SELESAI', label: 'Selesai', count: tabCounts.selesai, tone: 'mint' },
     ],
-    [orders.length, tabCounts.antrean, tabCounts.inProgress, tabCounts.selesai]
+    [periodScopedOrders.length, tabCounts.antrean, tabCounts.inProgress, tabCounts.selesai]
   );
-
-  const effectiveFrom = orderDateFrom || dateFilter;
-  const effectiveTo = orderDateTo || dateFilter;
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    return orders.filter((o) => {
+    return periodScopedOrders.filter((o) => {
       if (stageTab === 'ANTREAN' && o.processStatus !== 'ANTREAN') return false;
       if (
         stageTab === 'IN_PROGRESS' &&
@@ -265,7 +329,7 @@ function OrdersPageContent() {
       return true;
     });
   }, [
-    orders,
+    periodScopedOrders,
     stageTab,
     onlyUnpaid,
     orderDatePreset,
@@ -300,8 +364,7 @@ function OrdersPageContent() {
     (orderDatePreset ? 1 : 0) +
     (orderDateFrom || orderDateTo || dateFilter ? 1 : 0);
 
-  // Separate active + unpaid-completed orders at the top and group completed+paid orders
-  // into a collapsed tbody section below when on "Semua" tab with no active filter/search.
+  // Separate active + unpaid-completed orders at the top and group completed+paid orders below
   const shouldGroupSettled =
     stageTab === 'ALL' && !hasPopoverFilter && !searchQuery.trim();
 
@@ -464,42 +527,37 @@ function OrdersPageContent() {
   const hasActiveFilters =
     stageTab !== 'ALL' || hasPopoverFilter || Boolean(searchQuery.trim());
 
+  const periodExportLabel =
+    effectivePeriod === 'ALL'
+      ? 'Semua Bulan'
+      : formatMonthLabel(effectivePeriod);
+
   const handleExportOrdersCSV = () => {
     const csv = exportOrdersToCSV(sortedOrders);
-    downloadCSVFile('antrean-pesanan-eganci.csv', csv);
+    downloadCSVFile(`antrean-pesanan-${effectivePeriod || 'all'}.csv`, csv);
     showToast({ message: 'Dataset CSV antrean pesanan diunduh', tone: 'success' });
   };
 
   const handleExportOrdersExcel = () => {
-    exportOrdersToExcel(
+    const content = exportOrdersToExcel(
       sortedOrders,
-      effectiveFrom ? `Tgl masuk ${effectiveFrom}` : 'Antrean Pesanan Aktif'
+      effectiveFrom ? `Tgl masuk ${effectiveFrom}` : `Antrean ${periodExportLabel}`
     );
+    downloadExcelFile(`antrean-pesanan-${effectivePeriod || 'all'}.xls`, content);
   };
 
   const handleExportOrdersPDF = () => {
     exportOrdersToPDF(
       sortedOrders,
       'Laporan Antrean Pesanan',
-      effectiveFrom ? `Tgl masuk ${effectiveFrom}` : 'Antrean Aktif'
+      effectiveFrom ? `Tgl masuk ${effectiveFrom}` : `Periode: ${periodExportLabel}`
     );
   };
-
-  const inWorkCount = tabCounts.antrean + tabCounts.inProgress;
-  const summaryCopy = useMemo(() => {
-    if (orders.length === 0) return '0 pesanan';
-    const parts = [`${orders.length} pesanan`];
-    if (inWorkCount > 0) {
-      parts.push(`${inWorkCount} dikerjakan`);
-    }
-    parts.push(`${tabCounts.unpaid} belum lunas`);
-    return parts.join(' · ');
-  }, [orders.length, inWorkCount, tabCounts.unpaid]);
 
   const dateRangeChipLabel = useMemo(() => {
     if (!effectiveFrom && !effectiveTo) return null;
     if (effectiveFrom && effectiveTo && effectiveFrom !== effectiveTo) {
-      return `Tgl masuk: ${formatDateShort(effectiveFrom)} – ${formatDateShort(effectiveTo)}`;
+      return `Tgl masuk: ${formatDateShort(effectiveFrom)} - ${formatDateShort(effectiveTo)}`;
     }
     return `Tgl masuk: ${formatDateShort(effectiveFrom || effectiveTo)}`;
   }, [effectiveFrom, effectiveTo]);
@@ -520,7 +578,7 @@ function OrdersPageContent() {
         setSearchQuery(val);
         setCurrentPage(1);
       }}
-      searchPlaceholder="Cari ID, pemesan, item... (/)"
+      searchPlaceholder="Cari ID, pemesan, item"
       searchLabel="Cari pesanan berdasarkan ID, customer, atau item"
       searchInputRef={searchInputRef}
       rightSlot={
@@ -538,22 +596,22 @@ function OrdersPageContent() {
               setFilterPopoverOpen((prev) => !prev);
             }}
             className={cn(
-              'inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-[13px] font-semibold control-shadow transition-all cursor-pointer whitespace-nowrap',
+              'inline-flex h-10 md:h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150 whitespace-nowrap',
               activeFilterCount > 0
-                ? 'border-[var(--accent)] bg-[var(--accent-tint)] text-[var(--accent-ink)]'
-                : 'border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                : 'bg-[var(--surface-muted)] text-[var(--text)] hover:brightness-95'
             )}
           >
             <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Filter</span>
             {activeFilterCount > 0 && (
-              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[11px] font-semibold text-white tabular-nums">
+              <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-fg)] px-1 text-[10.5px] font-bold font-mono-num text-[#ffffff]">
                 {activeFilterCount}
               </span>
             )}
             <ChevronDown
               className={cn(
-                'w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-150',
+                'w-3.5 h-3.5 opacity-75 transition-transform duration-150',
                 filterPopoverOpen && 'rotate-180'
               )}
               aria-hidden="true"
@@ -577,147 +635,147 @@ function OrdersPageContent() {
                   left: `${filterCoords.left}px`,
                   width: `${filterCoords.width}px`,
                 }}
-                className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3.5 popover-shadow z-[100] space-y-3"
+                className="rounded-[16px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-4 popover-shadow z-[100] space-y-3.5"
               >
-              {/* Toggle: Belum lunas */}
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1.5">
-                  Status Pembayaran
+                {/* Toggle: Belum lunas */}
+                <div>
+                  <div className="text-[12px] font-medium text-[var(--text-muted)] mb-1.5">
+                    Status pembayaran
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={onlyUnpaid}
+                    onClick={() => {
+                      setOnlyUnpaid((prev) => !prev);
+                      setCurrentPage(1);
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between rounded-[12px] px-3 py-2 text-[13px] font-semibold transition-colors',
+                      onlyUnpaid
+                        ? 'bg-[var(--badge-orange-bg)] text-[var(--badge-orange-fg)]'
+                        : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                    )}
+                  >
+                    <span>Belum lunas / DP</span>
+                    <span className="font-mono-num font-bold">({tabCounts.unpaid})</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={onlyUnpaid}
-                  onClick={() => {
-                    setOnlyUnpaid((prev) => !prev);
-                    setCurrentPage(1);
-                  }}
-                  className={cn(
-                    'w-full flex items-center justify-between rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors cursor-pointer',
-                    onlyUnpaid
-                      ? 'border-[var(--status-amber-ink)] bg-[var(--status-amber-bg)] text-[var(--status-amber-ink)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]'
-                  )}
-                >
-                  <span>Belum lunas / DP</span>
-                  <span className="tabular-nums font-semibold">({tabCounts.unpaid})</span>
-                </button>
-              </div>
 
-              {/* Preset Cepat Tanggal Masuk */}
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-1.5">
-                  Preset Tanggal Masuk
+                {/* Preset Cepat Tanggal Masuk */}
+                <div>
+                  <div className="text-[12px] font-medium text-[var(--text-muted)] mb-1.5">
+                    Preset Tanggal Masuk
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      ['TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH'] as Exclude<
+                        OrderDatePreset,
+                        null
+                      >[]
+                    ).map((presetKey) => {
+                      const active = orderDatePreset === presetKey;
+                      return (
+                        <button
+                          key={presetKey}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setOrderDatePreset(active ? null : presetKey);
+                            setCurrentPage(1);
+                          }}
+                          className={cn(
+                            'h-8 rounded-[10px] px-2.5 text-[12px] font-medium transition-colors text-left truncate',
+                            active
+                              ? 'bg-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                              : 'bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]'
+                          )}
+                        >
+                          {ORDER_DATE_PRESET_LABELS[presetKey]}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    ['TODAY', 'YESTERDAY', 'LAST_7_DAYS', 'THIS_MONTH'] as Exclude<
-                      OrderDatePreset,
-                      null
-                    >[]
-                  ).map((presetKey) => {
-                    const active = orderDatePreset === presetKey;
-                    return (
-                      <button
-                        key={presetKey}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setOrderDatePreset(active ? null : presetKey);
+
+                {/* Rentang Tanggal Masuk (Dari - Sampai) */}
+                <div className="space-y-1.5">
+                  <div className="text-[12px] font-medium text-[var(--text-muted)]">
+                    Rentang Tanggal Masuk
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label
+                        htmlFor={fromDateId}
+                        className="block text-[12px] text-[var(--text-muted)] mb-0.5"
+                      >
+                        Dari
+                      </label>
+                      <input
+                        id={fromDateId}
+                        type="date"
+                        value={effectiveFrom}
+                        onChange={(e) => {
+                          setOrderDateFrom(e.target.value);
+                          setDateFilter('');
                           setCurrentPage(1);
                         }}
-                        className={cn(
-                          'h-8 rounded-md border px-2 text-[12px] font-medium transition-colors cursor-pointer text-left truncate',
-                          active
-                            ? 'border-[var(--accent)] bg-[var(--accent-tint)] text-[var(--accent-ink)] font-semibold'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]'
-                        )}
+                        className="h-8 w-full rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[12px] font-mono-num text-[var(--text)]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={toDateId}
+                        className="block text-[12px] text-[var(--text-muted)] mb-0.5"
                       >
-                        {ORDER_DATE_PRESET_LABELS[presetKey]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Rentang Tanggal Masuk (Dari - Sampai) */}
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                  Rentang Tanggal Masuk
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label
-                      htmlFor={fromDateId}
-                      className="block text-[11px] text-[var(--text-muted)] mb-0.5"
-                    >
-                      Dari
-                    </label>
-                    <input
-                      id={fromDateId}
-                      type="date"
-                      value={effectiveFrom}
-                      onChange={(e) => {
-                        setOrderDateFrom(e.target.value);
-                        setDateFilter('');
-                        setCurrentPage(1);
-                      }}
-                      className="h-8 w-full rounded-md border border-[var(--control-border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--text)] tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor={toDateId}
-                      className="block text-[11px] text-[var(--text-muted)] mb-0.5"
-                    >
-                      Sampai
-                    </label>
-                    <input
-                      id={toDateId}
-                      type="date"
-                      value={effectiveTo}
-                      onChange={(e) => {
-                        setOrderDateTo(e.target.value);
-                        setDateFilter('');
-                        setCurrentPage(1);
-                      }}
-                      className="h-8 w-full rounded-md border border-[var(--control-border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--text)] tabular-nums"
-                    />
+                        Sampai
+                      </label>
+                      <input
+                        id={toDateId}
+                        type="date"
+                        value={effectiveTo}
+                        onChange={(e) => {
+                          setOrderDateTo(e.target.value);
+                          setDateFilter('');
+                          setCurrentPage(1);
+                        }}
+                        className="h-8 w-full rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[12px] font-mono-num text-[var(--text)]"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOnlyUnpaid(false);
-                    setOrderDatePreset(null);
-                    clearDateRange();
-                    setCurrentPage(1);
-                  }}
-                  className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
-                >
-                  Reset filter
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterPopoverOpen(false)}
-                  className="inline-flex h-8 items-center rounded-md bg-[var(--accent)] px-3 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-                >
-                  Terapkan
-                </button>
-              </div>
-            </div>,
-            document.body
-          )}
+                <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlyUnpaid(false);
+                      setOrderDatePreset(null);
+                      clearDateRange();
+                      setCurrentPage(1);
+                    }}
+                    className="text-[12px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                  >
+                    Reset filter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterPopoverOpen(false)}
+                    className="inline-flex h-8 items-center rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors"
+                  >
+                    Terapkan
+                  </button>
+                </div>
+              </div>,
+              document.body
+            )}
         </div>
       }
       activeFilterRow={
         hasPopoverFilter ? (
           <>
-            <span className="text-[12px] text-[var(--text-muted)] mr-1">Filter aktif:</span>
+            <span className="text-[12px] text-[var(--text-muted)] ml-1">Filter aktif:</span>
             {onlyUnpaid && (
-              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] pl-2.5 pr-1.5 text-[12px] font-medium text-[var(--status-amber-ink)]">
+              <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[var(--badge-orange-bg)] pl-2.5 pr-1.5 text-[12px] font-semibold text-[var(--badge-orange-fg)]">
                 <span>Belum lunas</span>
                 <button
                   type="button"
@@ -726,14 +784,14 @@ function OrdersPageContent() {
                     setCurrentPage(1);
                   }}
                   aria-label="Hapus filter Belum lunas"
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10 cursor-pointer"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {orderDatePreset && (
-              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1.5 text-[12px] font-medium text-[var(--text)]">
+              <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[var(--surface-muted)] pl-2.5 pr-1.5 text-[12px] font-medium text-[var(--text)]">
                 <span>Tgl masuk: {ORDER_DATE_PRESET_LABELS[orderDatePreset]}</span>
                 <button
                   type="button"
@@ -742,14 +800,14 @@ function OrdersPageContent() {
                     setCurrentPage(1);
                   }}
                   aria-label={`Hapus filter ${ORDER_DATE_PRESET_LABELS[orderDatePreset]}`}
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--surface-muted)] cursor-pointer"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
             {dateRangeChipLabel && (
-              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-2.5 pr-1.5 text-[12px] font-medium text-[var(--text)] tabular-nums">
+              <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[var(--surface-muted)] pl-2.5 pr-1.5 text-[12px] font-medium font-mono-num text-[var(--text)]">
                 <span>{dateRangeChipLabel}</span>
                 <button
                   type="button"
@@ -758,32 +816,34 @@ function OrdersPageContent() {
                     setCurrentPage(1);
                   }}
                   aria-label="Hapus filter tanggal masuk"
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--surface-muted)] cursor-pointer"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
                 </button>
               </span>
             )}
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="ml-auto text-[12px] font-medium text-[var(--accent-ink)] hover:underline cursor-pointer"
-            >
-              Reset semua
-            </button>
+            {hasPopoverFilter && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="ml-auto text-[12px] font-semibold text-[var(--accent-ink)] hover:underline"
+              >
+                Reset semua
+              </button>
+            )}
           </>
         ) : undefined
       }
       isBulkActive={activeSelectedIds.length > 0}
       bulkSlot={
         <>
-          <span className="text-[13px] font-semibold text-[var(--accent-ink)] tabular-nums">
+          <span className="text-[13px] font-semibold text-[var(--accent-ink)] font-mono-num">
             {activeSelectedIds.length} pesanan dipilih
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/dashboard"
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3 text-[12px] font-medium text-white"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-3.5 text-[12px] font-semibold text-[var(--accent-fg)]"
             >
               <span>Lihat di Rekapan</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -791,14 +851,14 @@ function OrdersPageContent() {
             <button
               type="button"
               onClick={clearSelectedOrders}
-              className="inline-flex min-h-[32px] items-center rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)] cursor-pointer"
+              className="inline-flex min-h-[34px] items-center rounded-full bg-[var(--surface-elevated)] px-3 text-[12px] font-medium text-[var(--text)] hover:brightness-95"
             >
               Bersihkan
             </button>
             <button
               type="button"
               onClick={() => setConfirmBulkOpen(true)}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-2.5 text-[12px] font-medium text-[var(--status-red-ink)] hover:opacity-90 cursor-pointer"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--badge-orange-bg)] px-3 text-[12px] font-semibold text-[var(--badge-orange-fg)] hover:brightness-95"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Hapus ({activeSelectedIds.length})</span>
@@ -814,81 +874,21 @@ function OrdersPageContent() {
 
   const cardFooterNode =
     totalFilteredCount > 0 ? (
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-5 sm:px-6 py-4 text-[12.5px] text-[var(--text-muted)]">
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            aria-label="Halaman sebelumnya"
-            className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Sebelumnya</span>
-          </button>
-
-          <span className="tabular-nums text-[12px]">
-            Menampilkan <strong className="font-bold text-[var(--text)]">{rangeStart}–{rangeEnd}</strong> dari{' '}
-            <strong className="font-bold text-[var(--text)]">{totalFilteredCount}</strong>
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5" role="navigation" aria-label="Paginasi tabel pesanan">
-          {Array.from({ length: totalPages }, (_, idx) => {
-            const pageNum = idx + 1;
-            const active = pageNum === safePage;
-            return (
-              <button
-                key={pageNum}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setCurrentPage(pageNum)}
-                className={cn(
-                  'inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg px-2 text-[12px] font-bold tabular-nums transition-all cursor-pointer',
-                  active
-                    ? 'bg-[var(--accent)] text-white accent-shadow'
-                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
-                )}
-              >
-                {String(pageNum).padStart(2, '0')}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="inline-flex items-center gap-1.5">
-            <label htmlFor={pageSizeSelectId} className="text-[12px] font-medium text-[var(--text-muted)]">
-              Tampilkan
-            </label>
-            <select
-              id={pageSizeSelectId}
-              aria-label="Jumlah baris per halaman"
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="h-9 rounded-xl border border-[var(--border-strong)] bg-[var(--accent-tint)] px-2.5 text-[12px] font-bold text-[var(--accent-ink)] tabular-nums cursor-pointer"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-            </select>
-          </div>
-
-          <button
-            type="button"
-            disabled={safePage >= totalPages}
-            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            aria-label="Halaman berikutnya"
-            className="inline-flex h-9 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-[12.5px] font-semibold text-[var(--text)] hover:bg-[var(--surface-muted)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          >
-            <span>Berikutnya</span>
-            <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <TablePagination
+        standalone
+        currentPage={safePage}
+        totalPages={totalPages}
+        totalItems={totalFilteredCount}
+        rangeStart={rangeStart}
+        rangeEnd={rangeEnd}
+        pageSize={pageSize}
+        itemLabel="pesanan"
+        onPageChange={(nextPage) => setCurrentPage(nextPage)}
+        onPageSizeChange={(nextSize) => {
+          setPageSize(nextSize);
+          setCurrentPage(1);
+        }}
+      />
     ) : null;
 
   return (
@@ -899,12 +899,26 @@ function OrdersPageContent() {
 
       <PageHeader
         title="Antrean Pesanan"
-        summary={summaryCopy}
         actions={
           <>
+            <PeriodPicker
+              id="orders-month-select"
+              label="Bulan"
+              value={effectivePeriod}
+              onChange={(nextMonth) => {
+                setSelectedOrderPeriod(nextMonth);
+                setOrderDatePreset(null);
+                clearDateRange();
+                setCurrentPage(1);
+              }}
+              months={displayMonths}
+              includeAllOption
+              allLabel="Semua bulan"
+            />
+
             <ExportMenuButton
               label="Export"
-              ariaLabel="Export laporan pesanan (PDF, Excel, CSV)"
+              ariaLabel="Unduh CSV, Excel, atau PDF Antrean Pesanan"
               onExportPDF={handleExportOrdersPDF}
               onExportExcel={handleExportOrdersExcel}
               onExportCSV={handleExportOrdersCSV}
@@ -913,10 +927,15 @@ function OrdersPageContent() {
             <button
               type="button"
               onClick={openCreateModal}
-              className="hidden md:inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] px-4 text-[13px] font-semibold text-[var(--accent-fg)] accent-shadow transition-all cursor-pointer"
+              className="hidden md:inline-flex h-[38px] items-center gap-2.5 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] pl-4 pr-2.5 text-[13px] font-semibold text-[var(--accent-fg)] transition-colors duration-150"
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Input pesanan</span>
+              <span>Tambah Pesanan</span>
+              <span
+                aria-hidden="true"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-fg)] text-[#ffffff]"
+              >
+                <Plus className="w-3 h-3" strokeWidth={2.6} />
+              </span>
             </button>
           </>
         }
@@ -933,9 +952,9 @@ function OrdersPageContent() {
       ) : orders.length === 0 ? (
         <EmptyState
           variant="empty-data"
-          title="Belum ada pesanan."
+          title="Belum ada pesanan"
           description="Catat pesanan sablon atau gantungan kunci pertama untuk mulai melacak produksi dan penagihan."
-          actionLabel="Input pesanan"
+          actionLabel="Tambah pesanan"
           onAction={openCreateModal}
         />
       ) : (
@@ -943,6 +962,7 @@ function OrdersPageContent() {
           caption="Daftar antrean pesanan"
           orders={activeTopOrders}
           settledOrders={settledBottomOrders}
+          carryOverOrderIds={carryOverOrderIds}
           showSettledGroup={showSettledGroup}
           onToggleSettledGroup={() => setShowSettledGroup((prev) => !prev)}
           allQueueOrders={queueSortedOrders}
@@ -963,12 +983,23 @@ function OrdersPageContent() {
           onMovePriority={(id, act) => void handleMovePriority(id, act)}
           onSoftDelete={handleSoftDelete}
           emptySlot={
-            <EmptyState
-              variant="empty-filter"
-              title="Tidak ada pesanan yang cocok."
-              description="Coba ubah kata kunci pencarian atau reset filter aktif."
-              onResetFilter={hasActiveFilters ? resetFilters : undefined}
-            />
+            periodScopedOrders.length === 0 && !hasActiveFilters && effectivePeriod !== 'ALL' ? (
+              <EmptyState
+                variant="empty-period"
+                periodLabel={formatMonthLabel(effectivePeriod)}
+                title={`Belum ada pesanan pada ${formatMonthLabel(effectivePeriod)}`}
+                description="Semua pesanan bulan sebelumnya sudah selesai dan lunas. Kamu bisa mencatat pesanan baru atau pindah ke bulan lain."
+                actionLabel="Input pesanan"
+                onAction={openCreateModal}
+              />
+            ) : (
+              <EmptyState
+                variant="empty-filter"
+                title="Tidak ada pesanan yang cocok"
+                description="Coba ubah kata kunci pencarian atau reset filter aktif."
+                onResetFilter={hasActiveFilters ? resetFilters : undefined}
+              />
+            )
           }
         />
       )}
@@ -977,33 +1008,35 @@ function OrdersPageContent() {
       <button
         type="button"
         onClick={openCreateModal}
-        aria-label="Input pesanan"
-        title="Input pesanan"
+        aria-label="Tambah pesanan"
+        title="Tambah pesanan"
         className={cn(
-          'md:hidden fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] popover-shadow cursor-pointer',
-          activeSelectedIds.length > 0 ? 'bottom-32' : 'bottom-20'
+          'md:hidden fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] popover-shadow transition-colors',
+          activeSelectedIds.length > 0
+            ? 'bottom-[calc(134px+env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(72px+env(safe-area-inset-bottom))]'
         )}
       >
-        <Plus className="w-5 h-5" aria-hidden="true" />
+        <Plus className="w-5 h-5" strokeWidth={2.4} aria-hidden="true" />
       </button>
 
-      {/* Mobile Sticky Bulk Bar sits directly above 56px bottom nav */}
+      {/* Mobile Sticky Bulk Bar sits directly above 58px bottom nav + safe area */}
       {activeSelectedIds.length > 0 && (
-        <div className="md:hidden fixed inset-x-0 bottom-[56px] z-30 border-t border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 flex items-center justify-between gap-2 popover-shadow">
-          <span className="text-[12px] font-semibold text-[var(--accent-ink)] tabular-nums">
+        <div className="md:hidden fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-30 border-t border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 flex items-center justify-between gap-2 popover-shadow">
+          <span className="text-[12px] font-semibold font-mono-num text-[var(--accent-ink)]">
             {activeSelectedIds.length} dipilih
           </span>
           <div className="flex items-center gap-1.5">
             <Link
               href="/dashboard"
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-[var(--accent)] px-3 text-[12px] font-medium text-white"
+              className="inline-flex min-h-[44px] items-center rounded-lg bg-[var(--accent)] px-3 text-[12px] font-medium text-[var(--accent-fg)]"
             >
               Lihat di Rekapan
             </Link>
             <button
               type="button"
               onClick={clearSelectedOrders}
-              className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text)] cursor-pointer"
+              className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--control-border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text)]"
             >
               Batal
             </button>
@@ -1011,7 +1044,7 @@ function OrdersPageContent() {
               type="button"
               onClick={() => setConfirmBulkOpen(true)}
               aria-label={`Hapus ${activeSelectedIds.length} pesanan terpilih`}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--status-red-bg)] text-[var(--status-red-ink)] cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--status-red-bg)] text-[var(--status-red-ink)]"
             >
               <Trash2 className="w-4 h-4" aria-hidden="true" />
             </button>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useId } from 'react';
-import { Calendar } from 'lucide-react';
+import { Calendar, ChevronDown } from 'lucide-react';
 import { cn, formatMonthLabel } from '@/lib/utils';
 
 export interface PeriodPickerProps {
@@ -30,22 +30,20 @@ export default function PeriodPicker({
 
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
-      <label
-        htmlFor={selectId}
-        className="text-[12px] font-medium text-[var(--text-muted)] whitespace-nowrap"
-      >
+      <label htmlFor={selectId} className="visually-hidden">
         {label}
       </label>
       <div className="relative inline-flex items-center">
         <Calendar
-          className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 pointer-events-none"
+          className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none"
           aria-hidden="true"
         />
         <select
           id={selectId}
+          aria-label={label}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 min-h-[36px] pl-8 pr-7 rounded-lg border border-[var(--control-border)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text)] hover:border-[var(--text)] transition-colors cursor-pointer"
+          className="appearance-none h-[38px] pl-9 pr-8 rounded-[10px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[13px] font-medium text-[var(--text)] hover:border-[var(--control-border)] transition-colors"
         >
           {includeAllOption && <option value="ALL">{allLabel}</option>}
           {months.map((m) => (
@@ -54,6 +52,10 @@ export default function PeriodPicker({
             </option>
           ))}
         </select>
+        <ChevronDown
+          className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute right-2.5 pointer-events-none"
+          aria-hidden="true"
+        />
       </div>
     </div>
   );

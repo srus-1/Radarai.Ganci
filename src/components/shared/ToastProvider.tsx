@@ -107,7 +107,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               key={toast.id}
               role={toast.tone === 'error' ? 'alert' : 'status'}
               className={cn(
-                'pointer-events-auto flex items-center gap-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--text)] popover-shadow transition-opacity duration-150'
+                'pointer-events-auto flex items-center gap-2.5 rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3.5 py-2.5 text-[13px] text-[var(--text)] popover-shadow transition-opacity duration-150'
               )}
             >
               <Icon className={cn('w-4 h-4 shrink-0', iconColor)} aria-hidden="true" />
