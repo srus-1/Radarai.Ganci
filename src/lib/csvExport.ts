@@ -4,14 +4,33 @@ import { paymentStatusMeta, productionStatusMeta } from './status';
 import { formatPercent } from './utils';
 
 /**
- * Escapes a CSV field adhering strictly to RFC 4180.
- * If value contains comma, double-quote, or newline, wraps in double quotes and doubles internal quotes.
+ * Neutralizes spreadsheet formula injection (CWE-1236) on untrusted text cells
+ * by prefixing a leading apostrophe when a string begins with a formula trigger.
+ * Bare '-' placeholders and plain numeric strings are left intact.
+ */
+export function sanitizeSpreadsheetText(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const raw = String(value);
+  const str = raw.trim();
+  if (!str) return '';
+  if (/^[\t\r]/.test(raw) || /^[=+@]/.test(str)) {
+    return `'${str}`;
+  }
+  if (str.startsWith('-') && str.length > 1 && !/^-\d+(\.\d+)?$/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+/**
+ * Escapes a CSV field adhering strictly to RFC 4180 while neutralizing formula triggers
+ * on untrusted text values.
  */
 export function escapeCSVField(value: string | number | null | undefined): string {
   if (value === null || value === undefined) {
     return '';
   }
-  const str = String(value).trim();
+  const str = typeof value === 'string' ? sanitizeSpreadsheetText(value) : String(value).trim();
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -243,7 +262,12 @@ function escapeHtml(val: string | number | null | undefined): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeExcelText(val: string | number | null | undefined): string {
+  return escapeHtml(sanitizeSpreadsheetText(val));
 }
 
 function formatRpOwner(amount: number | null | undefined): string {
@@ -270,14 +294,18 @@ function wrapExcelWorkbook(sheetName: string, bodyHtml: string): string {
   </xml>
   <![endif]-->
   <style>
-    body { font-family: Arial, sans-serif; font-size: 11pt; color: #1a1a1a; }
+    body { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #111111; background-color: #ffffff; }
     table { border-collapse: collapse; width: 100%; }
-    th { background-color: #0a1530; color: #ffffff; font-weight: bold; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; }
-    td { padding: 6px 10px; border: 1px solid #cbd5e1; vertical-align: top; }
+    th { background-color: #9fedaa; color: #0f2e17; font-weight: bold; padding: 8px 10px; border: 1px solid #88df95; text-align: left; }
+    td { padding: 7px 10px; border: 1px solid #eaeaea; vertical-align: top; color: #111111; }
+    tbody tr:nth-child(odd) td { background-color: #f9f9f9; }
     .num { text-align: right; mso-number-format: "#,##0"; }
-    .title { font-size: 14pt; font-weight: bold; color: #0a1530; }
-    .subtitle { font-size: 10pt; color: #5d5b54; }
-    .total-row td { background-color: #e6e0f5; font-weight: bold; color: #1a1a1a; border-top: 2px solid #0a1530; }
+    .pct { text-align: right; mso-number-format: "\\@"; }
+    .text { mso-number-format: "\\@"; }
+    .title { font-size: 14pt; font-weight: bold; color: #111111; border: none; padding: 6px 0 2px 0; }
+    .subtitle { font-size: 10pt; color: #5c5c5e; border: none; padding: 0 0 8px 0; }
+    .spacer { border: none; height: 8px; }
+    .total-row td { background-color: #e8faec; font-weight: bold; color: #0f2e17; border-top: 2px solid #0f2e17; border-bottom: 2px solid #0f2e17; }
   </style>
 </head>
 <body>
@@ -306,32 +334,32 @@ export function exportOrdersToExcel(orders: Order[], periodLabel = 'Semua Period
       (o, idx) => `
     <tr>
       <td>${idx + 1}</td>
-      <td>${escapeHtml(o.orderNumber)}</td>
-      <td>${escapeHtml(formatDateML(o.orderDate))}</td>
-      <td>${escapeHtml(o.buyerName)}</td>
-      <td>${escapeHtml(o.buyerPhone)}</td>
-      <td>${escapeHtml(o.productName)}</td>
-      <td>${escapeHtml(o.specs || '-')}</td>
+      <td class="text">${escapeExcelText(o.orderNumber)}</td>
+      <td class="text">${escapeHtml(formatDateML(o.orderDate))}</td>
+      <td>${escapeExcelText(o.buyerName)}</td>
+      <td class="text">${escapeExcelText(o.buyerPhone)}</td>
+      <td>${escapeExcelText(o.productName)}</td>
+      <td>${escapeExcelText(o.specs || '-')}</td>
       <td class="num">${Number(o.qty) || 0}</td>
       <td class="num">${Number(o.pricePerPcs) || 0}</td>
       <td class="num">${Number(o.omzet) || 0}</td>
       <td class="num">${Number(o.hppBreakdown?.totalHpp) || 0}</td>
       <td class="num">${Number(o.profit) || 0}</td>
-      <td class="num">${formatPercent(Number(o.marginPct) || 0, 1)}</td>
+      <td class="pct">${escapeHtml(formatPercent(Number(o.marginPct) || 0, 1))}</td>
       <td>${escapeHtml(paymentStatusMeta(o.paymentStatus).label)}</td>
       <td class="num">${Number(o.dpAmount) || 0}</td>
       <td class="num">${Number(o.remainingPayment) || 0}</td>
       <td>${escapeHtml(productionStatusMeta(o.processStatus).label)}</td>
-      <td>${escapeHtml(o.notes || '-')}</td>
+      <td>${escapeExcelText(o.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <table>
-    <tr><td colspan="18" class="title">LAPORAN PESANAN OWNER — EGANCI (RADARAI.GANCI)</td></tr>
+    <tr><td colspan="18" class="title">LAPORAN PESANAN OWNER | RADARAI.GANCI</td></tr>
     <tr><td colspan="18" class="subtitle">Periode / Filter: ${escapeHtml(periodLabel)} | Total Data: ${safeOrders.length} Pesanan</td></tr>
-    <tr><td colspan="18"></td></tr>
+    <tr><td colspan="18" class="spacer"></td></tr>
     <thead>
       <tr>
         <th>No</th>
@@ -363,7 +391,7 @@ export function exportOrdersToExcel(orders: Order[], periodLabel = 'Semua Period
         <td class="num">${totalOmzet}</td>
         <td class="num">${totalHpp}</td>
         <td class="num">${totalProfit}</td>
-        <td class="num">${avgMargin}%</td>
+        <td class="pct">${escapeHtml(formatPercent(avgMargin, 1))}</td>
         <td>-</td>
         <td class="num">${totalDp}</td>
         <td class="num">${totalRemaining}</td>
@@ -387,20 +415,20 @@ export function exportCapexToExcel(capex: CapexEntry[], periodLabel = 'Semua Per
       (c, idx) => `
     <tr>
       <td>${idx + 1}</td>
-      <td>${escapeHtml(formatDateML(c.entryDate))}</td>
-      <td>${escapeHtml(c.itemName)}</td>
-      <td>${escapeHtml(c.category)}</td>
+      <td class="text">${escapeHtml(formatDateML(c.entryDate))}</td>
+      <td>${escapeExcelText(c.itemName)}</td>
+      <td>${escapeExcelText(c.category)}</td>
       <td class="num">${Number(c.amount) || 0}</td>
-      <td>${escapeHtml(c.description || c.notes || '-')}</td>
+      <td>${escapeExcelText(c.description || c.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <table>
-    <tr><td colspan="6" class="title">LAPORAN BELANJA MODAL (CAPEX) OWNER — EGANCI</td></tr>
+    <tr><td colspan="6" class="title">LAPORAN BELANJA MODAL (CAPEX) OWNER | RADARAI.GANCI</td></tr>
     <tr><td colspan="6" class="subtitle">Periode: ${escapeHtml(periodLabel)} | Total Transaksi: ${safeCapex.length} Item</td></tr>
-    <tr><td colspan="6"></td></tr>
+    <tr><td colspan="6" class="spacer"></td></tr>
     <thead>
       <tr>
         <th>No</th>
@@ -440,24 +468,24 @@ export function exportRawMaterialsToExcel(
       (m, idx) => `
     <tr>
       <td>${idx + 1}</td>
-      <td>${escapeHtml(formatDateML(m.entryDate))}</td>
-      <td>${escapeHtml(m.materialName)}</td>
-      <td>${escapeHtml(m.category)}</td>
-      <td>${escapeHtml(m.supplier || '-')}</td>
+      <td class="text">${escapeHtml(formatDateML(m.entryDate))}</td>
+      <td>${escapeExcelText(m.materialName)}</td>
+      <td>${escapeExcelText(m.category)}</td>
+      <td>${escapeExcelText(m.supplier || '-')}</td>
       <td class="num">${Number(m.qty ?? m.quantity) || 0}</td>
-      <td>${escapeHtml(m.unit)}</td>
+      <td>${escapeExcelText(m.unit)}</td>
       <td class="num">${Number(m.unitPrice) || 0}</td>
       <td class="num">${Number(m.totalAmount) || 0}</td>
-      <td>${escapeHtml(m.notes || '-')}</td>
+      <td>${escapeExcelText(m.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <table>
-    <tr><td colspan="10" class="title">LAPORAN BAHAN BAKU BERULANG OWNER — EGANCI</td></tr>
+    <tr><td colspan="10" class="title">LAPORAN BAHAN BAKU BERULANG OWNER | RADARAI.GANCI</td></tr>
     <tr><td colspan="10" class="subtitle">Periode: ${escapeHtml(periodLabel)} | Total Nota: ${safeMaterials.length} Item</td></tr>
-    <tr><td colspan="10"></td></tr>
+    <tr><td colspan="10" class="spacer"></td></tr>
     <thead>
       <tr>
         <th>No</th>
@@ -511,6 +539,14 @@ export function downloadExcelFile(filename: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
+function getPdfBadgeClass(value: string): string {
+  if (value === 'LUNAS' || value === 'SELESAI') return 'pill-mint';
+  if (value === 'BELUM_LUNAS') return 'pill-coral';
+  if (value === 'DP' || value === 'SETTING_DESAIN' || value === 'PROSES_CETAK') return 'pill-cyan';
+  if (value === 'SIAP_KIRIM') return 'pill-amber';
+  return 'pill-lavender';
+}
+
 /**
  * Helper to render and trigger a print/save-to-PDF dialog via a hidden iframe (never blocked by popup blockers).
  */
@@ -521,32 +557,47 @@ function triggerPrintPDFDocument(documentTitle: string, bodyContent: string): vo
 <html lang="id">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
   <title>${escapeHtml(documentTitle)}</title>
   <style>
     @page { size: A4 landscape; margin: 10mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1a1a1a; margin: 0; padding: 8px; font-size: 10px; line-height: 1.4; }
-    .header { background: #0a1530; color: #ffffff; padding: 14px 18px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .header h1 { margin: 0; font-size: 16px; font-weight: 700; }
-    .header p { margin: 3px 0 0; font-size: 11px; color: #d6b6f6; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
-    .kpi-card { padding: 10px 12px; border-radius: 8px; border: 1px solid #d6d3cd; }
-    .kpi-sky { background: #dcecfa; }
-    .kpi-lavender { background: #e6e0f5; }
-    .kpi-mint { background: #d9f3e1; }
-    .kpi-peach { background: #ffe8d4; }
-    .kpi-label { font-size: 9px; font-weight: 700; text-transform: uppercase; color: #37352f; }
-    .kpi-val { font-size: 14px; font-weight: 800; color: #1a1a1a; margin-top: 3px; }
-    .kpi-sub { font-size: 9px; color: #37352f; margin-top: 2px; }
-    table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
-    th { background: #0a1530; color: #ffffff; padding: 6px 7px; text-align: left; font-weight: 700; border: 1px solid #1a2a52; }
-    td { padding: 5px 7px; border: 1px solid #d6d3cd; vertical-align: top; }
-    tr:nth-child(even) td { background: #fbfbfa; }
+    body { font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #111111; background: #ffffff; margin: 0; padding: 6px; font-size: 10px; line-height: 1.4; }
+    .header { background: #f9f9f9; color: #111111; padding: 14px 18px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; }
+    .brand-dot { width: 28px; height: 28px; border-radius: 8px; background: #9fedaa; color: #0f2e17; font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: #111111; }
+    .header p { margin: 2px 0 0; font-size: 10.5px; color: #5c5c5e; }
+    .header-meta { background: #9fedaa; color: #0f2e17; padding: 7px 13px; border-radius: 999px; text-align: right; font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px; }
+    .kpi-card { padding: 12px 14px; border-radius: 12px; background: #f9f9f9; }
+    .kpi-label { font-size: 10px; font-weight: 600; color: #5c5c5e; }
+    .kpi-val { font-size: 15px; font-weight: 800; color: #111111; margin-top: 5px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .kpi-val.green { color: #15803d; }
+    .kpi-val.red { color: #c23b2b; }
+    .kpi-sub { font-size: 9.5px; color: #5c5c5e; margin-top: 3px; }
+    .table-wrap { background: #f9f9f9; border-radius: 14px; padding: 10px 12px; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-size: 9.5px; }
+    th { color: #4b4b4e; padding: 5px 7px 7px 7px; text-align: left; font-weight: 600; border-bottom: 1px solid #eaeaea; }
+    td { padding: 6px 7px; vertical-align: middle; color: #111111; }
+    tbody tr:nth-child(odd) td { background: #eeeeee; }
+    tbody tr:nth-child(odd) td:first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+    tbody tr:nth-child(odd) td:last-child { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 9px; font-weight: 700; white-space: nowrap; }
+    .pill-mint { background: #9fedaa; color: #0f2e17; }
+    .pill-cyan { background: #b6ebf2; color: #0b353d; }
+    .pill-lavender { background: #c4b5fd; color: #1d1440; }
+    .pill-amber { background: #fde68a; color: #3b2204; }
+    .pill-coral { background: #e57a7d; color: #3b080b; }
     .right { text-align: right; font-variant-numeric: tabular-nums; }
     .bold { font-weight: 700; }
-    .profit { color: #0d5220; font-weight: 700; }
-    .total-row td { background: #e6e0f5 !important; font-weight: 800; border-top: 2px solid #0a1530; font-size: 10px; }
-    .footer-note { margin-top: 10px; font-size: 9px; color: #787671; display: flex; justify-content: space-between; }
+    .muted { color: #5c5c5e; font-size: 9px; }
+    .profit { color: #15803d; font-weight: 700; }
+    .loss { color: #c23b2b; font-weight: 700; }
+    .total-row td { background: #e8faec !important; color: #0f2e17; font-weight: 800; font-size: 10px; padding: 8px 7px; }
+    .total-row td:first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+    .total-row td:last-child { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+    .footer-note { margin-top: 10px; padding: 0 4px; font-size: 9px; color: #5c5c5e; display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
@@ -573,16 +624,29 @@ function triggerPrintPDFDocument(documentTitle: string, bodyContent: string): vo
   doc.write(html);
   doc.close();
 
-  setTimeout(() => {
+  const cleanup = () => {
+    if (document.body.contains(iframe)) {
+      document.body.removeChild(iframe);
+    }
+  };
+
+  const fallbackCleanup = window.setTimeout(cleanup, 60000);
+  iframe.contentWindow.addEventListener(
+    'afterprint',
+    () => {
+      window.clearTimeout(fallbackCleanup);
+      cleanup();
+    },
+    { once: true }
+  );
+
+  window.setTimeout(() => {
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
-    } finally {
-      setTimeout(() => {
-        if (document.body.contains(iframe)) {
-          document.body.removeChild(iframe);
-        }
-      }, 2000);
+    } catch {
+      window.clearTimeout(fallbackCleanup);
+      cleanup();
     }
   }, 250);
 }
@@ -609,85 +673,89 @@ export function exportOrdersToPDF(
       (o, idx) => `
     <tr>
       <td>${idx + 1}</td>
-      <td class="bold">${escapeHtml(o.orderNumber)}<br/><span style="color:#787671;font-weight:normal">${escapeHtml(formatDateML(o.orderDate))}</span></td>
-      <td><span class="bold">${escapeHtml(o.buyerName)}</span><br/>${escapeHtml(o.buyerPhone)}</td>
-      <td><span class="bold">${escapeHtml(o.productName)}</span><br/><span style="color:#5d5b54">${escapeHtml(o.specs || '-')}</span></td>
+      <td><span class="bold">${escapeHtml(o.orderNumber)}</span><br/><span class="muted">${escapeHtml(formatDateML(o.orderDate))}</span></td>
+      <td><span class="bold">${escapeHtml(o.buyerName)}</span><br/><span class="muted">${escapeHtml(o.buyerPhone || '-')}</span></td>
+      <td><span class="bold">${escapeHtml(o.productName)}</span><br/><span class="muted">${escapeHtml(o.specs || '-')}</span></td>
       <td class="right bold">${(Number(o.qty) || 0).toLocaleString('id-ID')}</td>
-      <td class="right">${formatRpOwner(o.omzet)}</td>
+      <td class="right bold">${formatRpOwner(o.omzet)}</td>
       <td class="right">${formatRpOwner(o.hppBreakdown?.totalHpp ?? 0)}</td>
-      <td class="right profit">${formatRpOwner(o.profit)} (${formatPercent(Number(o.marginPct) || 0, 1)})</td>
-      <td>${escapeHtml(paymentStatusMeta(o.paymentStatus).label)}${o.remainingPayment > 0 ? `<br/><span style="color:#9a3412">Sisa: ${formatRpOwner(o.remainingPayment)}</span>` : ''}</td>
-      <td>${escapeHtml(productionStatusMeta(o.processStatus).label)}</td>
-      <td>${escapeHtml(o.notes || '-')}</td>
+      <td class="right ${(Number(o.profit) || 0) < 0 ? 'loss' : 'profit'}">${formatRpOwner(o.profit)}<br/><span class="muted">${formatPercent(Number(o.marginPct) || 0, 1)}</span></td>
+      <td><span class="pill ${getPdfBadgeClass(o.paymentStatus)}">${escapeHtml(paymentStatusMeta(o.paymentStatus).label)}</span>${o.remainingPayment > 0 ? `<br/><span style="color:#c23b2b;font-size:8.5px;font-weight:600">Sisa: ${formatRpOwner(o.remainingPayment)}</span>` : ''}</td>
+      <td><span class="pill ${getPdfBadgeClass(o.processStatus)}">${escapeHtml(productionStatusMeta(o.processStatus).label)}</span></td>
+      <td class="muted">${escapeHtml(o.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <div class="header">
-    <div>
-      <h1>${escapeHtml(reportTitle)}</h1>
-      <p>eganci (Radarai.Ganci) — Dokumen Resmi Owner | Filter: ${escapeHtml(periodLabel)}</p>
+    <div class="brand-row">
+      <span class="brand-dot">R</span>
+      <div>
+        <h1>${escapeHtml(reportTitle)}</h1>
+        <p>Radarai.Ganci | ${escapeHtml(periodLabel)}</p>
+      </div>
     </div>
-    <div style="text-align:right;font-size:10px;">
-      <strong>Total Data: ${safeOrders.length} Pesanan</strong><br/>
-      Volume: ${totalQty.toLocaleString('id-ID')} pcs
+    <div class="header-meta">
+      ${safeOrders.length} Pesanan · ${totalQty.toLocaleString('id-ID')} pcs
     </div>
   </div>
 
   <div class="kpi-grid">
-    <div class="kpi-card kpi-sky">
+    <div class="kpi-card">
       <div class="kpi-label">Total Omzet</div>
       <div class="kpi-val">${formatRpOwner(totalOmzet)}</div>
       <div class="kpi-sub">${safeOrders.length} pesanan (${totalQty.toLocaleString('id-ID')} pcs)</div>
     </div>
-    <div class="kpi-card kpi-lavender">
+    <div class="kpi-card">
       <div class="kpi-label">Total HPP Produksi</div>
       <div class="kpi-val">${formatRpOwner(totalHpp)}</div>
-      <div class="kpi-sub">Biaya bahan, sablon, kerja & kemasan</div>
+      <div class="kpi-sub">Bahan, sablon, tenaga kerja & kemasan</div>
     </div>
-    <div class="kpi-card kpi-mint">
-      <div class="kpi-label">Laba Bersih Pesanan</div>
-      <div class="kpi-val">${formatRpOwner(totalProfit)}</div>
-      <div class="kpi-sub">Margin gabungan: ${formatPercent(avgMargin, 1)}</div>
+    <div class="kpi-card">
+      <div class="kpi-label">Laba Bersih</div>
+      <div class="kpi-val ${totalProfit < 0 ? 'red' : 'green'}">${formatRpOwner(totalProfit)}</div>
+      <div class="kpi-sub">Margin gabungan ${formatPercent(avgMargin, 1)}</div>
     </div>
-    <div class="kpi-card kpi-peach">
+    <div class="kpi-card">
       <div class="kpi-label">Sisa Piutang / DP</div>
-      <div class="kpi-val">${formatRpOwner(totalRemaining)}</div>
-      <div class="kpi-sub">Tagihan belum lunas</div>
+      <div class="kpi-val ${totalRemaining > 0 ? 'red' : ''}">${formatRpOwner(totalRemaining)}</div>
+      <div class="kpi-sub">${totalRemaining > 0 ? 'Tagihan belum lunas' : 'Semua pesanan lunas'}</div>
     </div>
   </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th style="width:24px">No</th>
-        <th>No. Pesanan & Tgl</th>
-        <th>Pelanggan</th>
-        <th>Produk & Spesifikasi</th>
-        <th class="right">Qty</th>
-        <th class="right">Omzet</th>
-        <th class="right">Total HPP</th>
-        <th class="right">Laba (Margin)</th>
-        <th>Pembayaran</th>
-        <th>Status</th>
-        <th>Catatan</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-      <tr class="total-row">
-        <td colspan="4">TOTAL KESELURUHAN</td>
-        <td class="right">${totalQty.toLocaleString('id-ID')}</td>
-        <td class="right">${formatRpOwner(totalOmzet)}</td>
-        <td class="right">${formatRpOwner(totalHpp)}</td>
-        <td class="right">${formatRpOwner(totalProfit)} (${formatPercent(avgMargin, 1)})</td>
-        <td colspan="3">Sisa Piutang: ${formatRpOwner(totalRemaining)}</td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:24px">No</th>
+          <th>No. Pesanan & Tgl</th>
+          <th>Pelanggan</th>
+          <th>Produk & Spesifikasi</th>
+          <th class="right">Qty</th>
+          <th class="right">Omzet</th>
+          <th class="right">Total HPP</th>
+          <th class="right">Laba (Margin)</th>
+          <th>Pembayaran</th>
+          <th>Produksi</th>
+          <th>Catatan</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+        <tr class="total-row">
+          <td colspan="4">TOTAL KESELURUHAN</td>
+          <td class="right">${totalQty.toLocaleString('id-ID')}</td>
+          <td class="right">${formatRpOwner(totalOmzet)}</td>
+          <td class="right">${formatRpOwner(totalHpp)}</td>
+          <td class="right">${formatRpOwner(totalProfit)} (${formatPercent(avgMargin, 1)})</td>
+          <td colspan="3">Sisa Piutang: ${formatRpOwner(totalRemaining)}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
   <div class="footer-note">
-    <span>Laporan Eksekutif Owner — eganci (Radarai.Ganci)</span>
+    <span>Laporan Resmi Owner | Radarai.Ganci</span>
     <span>Gunakan opsi "Save as PDF" / "Simpan sebagai PDF" pada dialog cetak browser.</span>
   </div>`;
 
@@ -708,46 +776,50 @@ export function exportCapexToPDF(capex: CapexEntry[], periodLabel = 'Semua Perio
       <td>${idx + 1}</td>
       <td>${escapeHtml(formatDateML(c.entryDate))}</td>
       <td class="bold">${escapeHtml(c.itemName)}</td>
-      <td>${escapeHtml(c.category)}</td>
+      <td><span class="pill pill-lavender">${escapeHtml(c.category)}</span></td>
       <td class="right bold">${formatRpOwner(c.amount)}</td>
-      <td>${escapeHtml(c.description || c.notes || '-')}</td>
+      <td class="muted">${escapeHtml(c.description || c.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <div class="header">
-    <div>
-      <h1>Laporan Belanja Modal (Capex) Owner</h1>
-      <p>eganci (Radarai.Ganci) — Investasi Peralatan & Aset Workshop | Periode: ${escapeHtml(periodLabel)}</p>
+    <div class="brand-row">
+      <span class="brand-dot">R</span>
+      <div>
+        <h1>Laporan Belanja Modal (Capex)</h1>
+        <p>Radarai.Ganci | Investasi Peralatan & Aset Workshop | Periode: ${escapeHtml(periodLabel)}</p>
+      </div>
     </div>
-    <div style="text-align:right;font-size:11px;">
-      <strong>Total Capex: ${formatRpOwner(totalAmount)}</strong><br/>
-      ${safeCapex.length} Aset Tercatat
+    <div class="header-meta">
+      Total: ${formatRpOwner(totalAmount)} · ${safeCapex.length} Aset
     </div>
   </div>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:28px">No</th>
-        <th style="width:90px">Tanggal</th>
-        <th>Nama Barang / Aset Modal</th>
-        <th style="width:150px">Kategori</th>
-        <th class="right" style="width:140px">Biaya Pembelian</th>
-        <th>Keterangan / Spesifikasi</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-      <tr class="total-row">
-        <td colspan="4">TOTAL BELANJA MODAL (CAPEX)</td>
-        <td class="right">${formatRpOwner(totalAmount)}</td>
-        <td></td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28px">No</th>
+          <th style="width:90px">Tanggal</th>
+          <th>Nama Barang / Aset Modal</th>
+          <th style="width:150px">Kategori</th>
+          <th class="right" style="width:140px">Biaya Pembelian</th>
+          <th>Keterangan / Spesifikasi</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+        <tr class="total-row">
+          <td colspan="4">TOTAL BELANJA MODAL (CAPEX)</td>
+          <td class="right">${formatRpOwner(totalAmount)}</td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
   <div class="footer-note">
-    <span>Laporan Belanja Modal (Capex) Owner — eganci</span>
+    <span>Laporan Belanja Modal (Capex) | Radarai.Ganci</span>
     <span>Pilih "Save as PDF" / "Simpan sebagai PDF" untuk menyimpan berkas PDF.</span>
   </div>`;
 
@@ -771,52 +843,56 @@ export function exportRawMaterialsToPDF(
       <td>${idx + 1}</td>
       <td>${escapeHtml(formatDateML(m.entryDate))}</td>
       <td class="bold">${escapeHtml(m.materialName)}</td>
-      <td>${escapeHtml(m.category)}</td>
+      <td><span class="pill pill-cyan">${escapeHtml(m.category)}</span></td>
       <td>${escapeHtml(m.supplier || '-')}</td>
       <td class="right">${Number(m.qty ?? m.quantity) || 0} ${escapeHtml(m.unit)}</td>
       <td class="right">${formatRpOwner(m.unitPrice)}</td>
       <td class="right bold">${formatRpOwner(m.totalAmount)}</td>
-      <td>${escapeHtml(m.notes || '-')}</td>
+      <td class="muted">${escapeHtml(m.notes || '-')}</td>
     </tr>`
     )
     .join('');
 
   const body = `
   <div class="header">
-    <div>
-      <h1>Laporan Bahan Baku Berulang Owner</h1>
-      <p>eganci (Radarai.Ganci) — Pasokan Rutin Workshop | Periode: ${escapeHtml(periodLabel)}</p>
+    <div class="brand-row">
+      <span class="brand-dot">R</span>
+      <div>
+        <h1>Laporan Bahan Baku Berulang</h1>
+        <p>Radarai.Ganci | Pasokan Rutin Workshop | Periode: ${escapeHtml(periodLabel)}</p>
+      </div>
     </div>
-    <div style="text-align:right;font-size:11px;">
-      <strong>Total Bahan Baku: ${formatRpOwner(totalAmount)}</strong><br/>
-      ${safeMaterials.length} Nota Pembelian
+    <div class="header-meta">
+      Total: ${formatRpOwner(totalAmount)} · ${safeMaterials.length} Nota
     </div>
   </div>
-  <table>
-    <thead>
-      <tr>
-        <th style="width:28px">No</th>
-        <th style="width:85px">Tanggal</th>
-        <th>Nama Bahan Baku</th>
-        <th>Kategori</th>
-        <th>Supplier / Toko</th>
-        <th class="right">Volume</th>
-        <th class="right">Harga Satuan</th>
-        <th class="right">Total Biaya</th>
-        <th>Catatan</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-      <tr class="total-row">
-        <td colspan="7">TOTAL BELANJA BAHAN BAKU BERULANG</td>
-        <td class="right">${formatRpOwner(totalAmount)}</td>
-        <td></td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28px">No</th>
+          <th style="width:85px">Tanggal</th>
+          <th>Nama Bahan Baku</th>
+          <th>Kategori</th>
+          <th>Supplier / Toko</th>
+          <th class="right">Volume</th>
+          <th class="right">Harga Satuan</th>
+          <th class="right">Total Biaya</th>
+          <th>Catatan</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+        <tr class="total-row">
+          <td colspan="7">TOTAL BELANJA BAHAN BAKU BERULANG</td>
+          <td class="right">${formatRpOwner(totalAmount)}</td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
   <div class="footer-note">
-    <span>Laporan Bahan Baku Berulang Owner — eganci</span>
+    <span>Laporan Bahan Baku Berulang | Radarai.Ganci</span>
     <span>Pilih "Save as PDF" / "Simpan sebagai PDF" untuk menyimpan berkas PDF.</span>
   </div>`;
 
