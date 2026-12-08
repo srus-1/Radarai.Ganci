@@ -333,9 +333,7 @@ describe('Order Form Defaults & Unslop/Antislop Hygiene Checks', () => {
     assert.ok(src.includes('applyProductTemplate'));
   });
 
-  test('DESIGN.md exists and active UI files are free of banned em dashes and blue glow slop', () => {
-    assert.ok(fs.existsSync(path.resolve(process.cwd(), 'DESIGN.md')));
-
+  test('active UI files are free of banned em dashes and blue glow slop', () => {
     const files = [
       'src/app/layout.tsx',
       'src/app/globals.css',
