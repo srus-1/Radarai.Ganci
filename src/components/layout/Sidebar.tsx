@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -73,22 +74,17 @@ function BrandMark() {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--accent)] text-[var(--accent-fg)]"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[8px]"
     >
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2" />
-        <path d="M8 10.5L12 8l4 2.5" />
-        <path d="M8 13.5L12 16l4-2.5" />
-      </svg>
+      <Image
+        src="/radarai-logo.png"
+        alt=""
+        width={32}
+        height={32}
+        unoptimized
+        priority
+        className="h-full w-full scale-[1.22] object-contain"
+      />
     </span>
   );
 }

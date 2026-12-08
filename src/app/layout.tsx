@@ -28,7 +28,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Radarai.Ganci | Manajemen Produksi & Pesanan Workshop',
+  title: 'Radarai.Ganci',
   description:
     'Aplikasi manajemen antrean sablon, katalog produk, gantungan kunci, pelunasan piutang, dan pengeluaran bahan baku.',
 };

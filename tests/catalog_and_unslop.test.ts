@@ -369,6 +369,7 @@ describe('Order Form Defaults & Unslop/Antislop Hygiene Checks', () => {
     assert.ok(sidebarCtx.includes('useState<boolean>(true)'));
 
     const layoutSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/app/layout.tsx'), 'utf8');
+    assert.ok(layoutSrc.includes("title: 'Radarai.Ganci'"));
     assert.ok(layoutSrc.includes('FloatingCalculator'));
     assert.ok(layoutSrc.includes('WorkspaceToolsProvider'));
     assert.ok(layoutSrc.includes('Plus_Jakarta_Sans'));
@@ -377,6 +378,9 @@ describe('Order Form Defaults & Unslop/Antislop Hygiene Checks', () => {
       path.resolve(process.cwd(), 'src/components/layout/Sidebar.tsx'),
       'utf8'
     );
+    assert.ok(sidebarSrc.includes('/radarai-logo.png'));
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), 'public/radarai-logo.png')));
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), 'src/app/icon.png')));
     assert.ok(sidebarSrc.includes('Umum'));
     assert.ok(sidebarSrc.includes('Kalkulator'));
     assert.ok(sidebarSrc.includes('Dark Mode'));
@@ -473,7 +477,7 @@ describe('Order Form Defaults & Unslop/Antislop Hygiene Checks', () => {
 
     const csvSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/csvExport.ts'), 'utf8');
     assert.ok(csvSrc.includes('Content-Security-Policy'));
-    assert.ok(csvSrc.includes("addEventListener(\n    'afterprint'"));
+    assert.match(csvSrc, /addEventListener\(\s*'afterprint'/);
     assert.ok(csvSrc.includes('mso-number-format: "\\\\@"'));
 
     const nextConfigSrc = fs.readFileSync(path.resolve(process.cwd(), 'next.config.ts'), 'utf8');
